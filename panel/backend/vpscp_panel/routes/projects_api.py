@@ -38,6 +38,7 @@ from vpscp_panel.project_creation import (
     run_creation,
 )
 from vpscp_panel.project_list import enrich_project_summaries
+from vpscp_panel.timeutil import as_utc
 from vpscp_panel.validation import (
     BranchName,
     DockerImageEnv,
@@ -295,7 +296,7 @@ def _project_payload(project: Project) -> dict[str, Any]:
         "migration_service": project.migration_service,
         "health_check_url": project.health_check_url,
         "creation_state": json.loads(project.creation_state),
-        "created_at": project.created_at.isoformat(),
+        "created_at": as_utc(project.created_at).isoformat(),
     }
 
 

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from vpscp_panel.agent_client import AgentClient, AgentError
 from vpscp_panel.models import Deploy, Project, ProjectService
+from vpscp_panel.timeutil import as_utc
 
 
 class DeployAlreadyRunningError(Exception):
@@ -125,8 +126,8 @@ def deploy_row_payload(row: Deploy) -> dict[str, Any]:
         "trigger": row.trigger,
         "tags": json.loads(row.tags_json),
         "commit": row.commit,
-        "started_at": row.started_at.isoformat(),
-        "finished_at": row.finished_at.isoformat() if row.finished_at else None,
+        "started_at": as_utc(row.started_at).isoformat(),
+        "finished_at": as_utc(row.finished_at).isoformat() if row.finished_at else None,
         "log": row.log,
         "job_id": row.job_id,
     }

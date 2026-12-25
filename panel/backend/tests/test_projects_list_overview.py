@@ -8,6 +8,25 @@ from conftest import login
 import vpscp_panel.db as db_module
 from vpscp_panel.models import Deploy, Domain, ProjectHostname, ProjectRoute
 from vpscp_panel.project_creation import hostname_fqdn, initial_creation_state
+from vpscp_panel.project_list import _last_deploy_payload
+
+
+def test_last_deploy_payload_serializes_naive_timestamps_as_utc():
+    """Naive (SQLite) timestamps must serialize with an explicit UTC offset;
+    without one the projects list renders relative times in the wrong zone."""
+    row = Deploy(
+        project_slug="myapp",
+        started_at=datetime(2025, 6, 15, 10, 0, 0),
+        finished_at=datetime(2025, 6, 15, 10, 5, 0),
+        status="succeeded",
+        tags_json="{}",
+        log="",
+        trigger="deploy",
+        commit="abc123",
+    )
+    payload = _last_deploy_payload(row)
+    assert payload["started_at"] == "2025-06-15T10:00:00+00:00"
+    assert payload["finished_at"] == "2025-06-15T10:05:00+00:00"
 
 
 @pytest.fixture
