@@ -42,6 +42,8 @@ sudo ./update.sh --pull
 
 In-place upgrade for an existing install: pulls the latest code, snapshots the panel DB and central Postgres, and rebuilds the stack. Safe to re-run; omit `--pull` to re-apply the current checkout.
 
+You can also trigger this from the panel: **Settings → Software update → Update now**. The panel shows the update log, survives the mid-update connection drop, and reconnects when the new version is up. The agent refuses to start an update while agent jobs are running. (One final SSH `sudo ./update.sh --pull` is needed to install the self-update feature itself; it also records the checkout path so the agent can find `update.sh` later.)
+
 ## How it works
 
 ```
@@ -80,6 +82,7 @@ Mutating routes are audited; long-running work returns a `job_id` (poll or strea
 | Area      | Routes |
 |-----------|--------|
 | Jobs      | `/v1/jobs` — list, status, event stream |
+| Update    | `/v1/update/start`, `/v1/update/status` — run `update.sh --pull` detached, tail its log |
 | Database  | `/v1/db` — list, create, adopt, drop, detach; rotate/verify passwords; per-slug dumps |
 | Restore   | `/v1/restore/uploads`, `/v1/restore/run` — chunked upload, status, restore from dump |
 | Backup    | `/v1/backup/settings`, `/v1/backup/test`, `/v1/backup/run-now`, `/v1/backup/status` |

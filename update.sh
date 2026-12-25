@@ -43,6 +43,13 @@ warn_inflight_jobs() {
   fi
 }
 
+record_repo_dir() {
+  # Remember where this checkout lives so the agent can start update.sh for
+  # panel-triggered self-updates (agent reads /var/lib/vpscp/repo-dir).
+  mkdir -p /var/lib/vpscp
+  printf '%s\n' "${REPO_DIR}" > /var/lib/vpscp/repo-dir
+}
+
 snapshot_volumes() {
   # Safety net: a full pre-upgrade snapshot of the panel DB and central
   # Postgres before rebuilding. Restore instructions print on failure.
@@ -141,6 +148,7 @@ print_versions() {
 main() {
   require_root
   parse_args "$@"
+  record_repo_dir
   update_agent
   wait_for_agent_health
   sync_stack_and_panel

@@ -22,6 +22,7 @@ class Settings:
     tls_self_signed: bool
     cloudflare_api_base: str
     allow_file_repos: bool
+    update_script: Path | None
 
     @property
     def state_db_path(self) -> Path:
@@ -65,4 +66,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         tls_self_signed=env.get("VPSCP_TLS_SELF_SIGNED") == "1",
         cloudflare_api_base=env.get("VPSCP_CLOUDFLARE_API", "https://api.cloudflare.com/client/v4"),
         allow_file_repos=env.get("VPSCP_ALLOW_FILE_REPOS") == "1",
+        update_script=(
+            Path(update_script)
+            if (update_script := env.get("VPSCP_UPDATE_SCRIPT", "").strip())
+            else None
+        ),
     )
