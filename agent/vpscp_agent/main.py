@@ -35,6 +35,7 @@ from vpscp_agent.routes import registry as registry_routes
 from vpscp_agent.routes import restore as restore_routes
 from vpscp_agent.routes import server as server_routes
 from vpscp_agent.routes import tls as tls_routes
+from vpscp_agent.routes import update as update_routes
 from vpscp_agent.state import StateDB
 
 
@@ -153,6 +154,7 @@ def create_app(settings: Settings, runner=run_command) -> FastAPI:
     app.include_router(registry_routes.router)
     app.include_router(firewall_routes.router)
     app.include_router(github_routes.router)
+    app.include_router(update_routes.router)
 
     @app.get("/v1/health")
     def health() -> dict[str, str]:

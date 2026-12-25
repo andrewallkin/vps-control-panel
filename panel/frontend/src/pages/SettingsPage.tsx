@@ -2,6 +2,7 @@ import { CheckCircle, Trash } from '@phosphor-icons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { OtpQrCode } from '../components/account/OtpQrCode'
+import { SelfUpdateCard } from '../components/SelfUpdateCard'
 import { StepUpDialog } from '../components/StepUpDialog'
 import {
   Badge,
@@ -697,6 +698,8 @@ export function SettingsPage() {
         </dl>
         </CardBody>
       </Card>
+
+      <SelfUpdateCard />
 
       <Card aria-labelledby="danger-zone-heading" className="border-destructive/30">
         <CardBody className="space-y-3 sm:p-6">

@@ -32,6 +32,7 @@ from vpscp_panel.routes.projects_api import router as projects_api_router
 from vpscp_panel.routes.projects_api import utility_router as projects_utility_router
 from vpscp_panel.routes.settings_api import router as settings_api_router
 from vpscp_panel.routes.setup import router as setup_router
+from vpscp_panel.routes.update_api import router as update_api_router
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
@@ -133,6 +134,7 @@ def create_app(settings: PanelSettings | None = None, agent: AgentClient | None 
     app.include_router(projects_api_router)
     app.include_router(projects_utility_router)
     app.include_router(deploys_api_router)
+    app.include_router(update_api_router)
 
     @app.get("/api")
     @app.get("/api/")
