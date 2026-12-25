@@ -168,7 +168,7 @@ export function StatusStrip({ summary, loading }: StatusStripProps) {
         title="Last backup"
         href="/backups"
         icon={<CloudArrowDown weight="regular" className="size-6" aria-hidden />}
-        iconClassName="bg-[#ECFDF5] text-[#047857]"
+        iconClassName="bg-success-soft text-success"
       >
         {backup === null ? (
           <p className="text-lg font-semibold text-muted-foreground">Not configured</p>

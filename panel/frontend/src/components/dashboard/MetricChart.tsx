@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import {
   Area,
   AreaChart,
@@ -7,10 +8,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { chartAxisTicks, historyTimeLabel } from '../../lib/chartData'
+import { chartAxisTicks, historyAxisTickLabel } from '../../lib/chartData'
 import { CHART_PRIMARY } from './chartColors'
 import { buildMetricChartTooltipLines } from './metricChartTooltip'
-import { useReducedMotion } from '../../hooks/useReducedMotion'
 
 export interface ChartPoint {
   ts: string
@@ -25,10 +25,6 @@ export interface MetricChartProps {
   valueFormatter?: (value: number) => string
   color?: string
   yDomain?: [number | 'auto', number | 'auto']
-}
-
-function axisTickFormatter(tick: number): string {
-  return historyTimeLabel(new Date(tick).toISOString())
 }
 
 function MetricChartTooltip({
@@ -68,9 +64,11 @@ export function MetricChart({
   color = CHART_PRIMARY,
   yDomain,
 }: MetricChartProps) {
-  const reduced = useReducedMotion()
-  const xTicks = chartAxisTicks(data.map((point) => point.time))
-  const gradientId = `metric-fill-${color.replace(/[^a-z0-9]/gi, '')}`
+  const rawId = useId()
+  const gradientId = `metric-fill-${rawId.replace(/[^a-z0-9]/gi, '')}`
+  const times = data.map((point) => point.time)
+  const xTicks = chartAxisTicks(times)
+  const spanMs = times.length > 1 ? Math.max(...times) - Math.min(...times) : 0
 
   if (paused) {
     return (
@@ -90,8 +88,8 @@ export function MetricChart({
         <AreaChart data={data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.25} />
-              <stop offset="100%" stopColor={color} stopOpacity={0} />
+              <stop offset="0%" stopColor={color} stopOpacity={0.28} />
+              <stop offset="100%" stopColor={color} stopOpacity={0.02} />
             </linearGradient>
           </defs>
           <CartesianGrid
@@ -105,14 +103,14 @@ export function MetricChart({
             scale="time"
             domain={['dataMin', 'dataMax']}
             ticks={xTicks}
-            tick={{ fill: 'var(--color-muted-foreground)', fontSize: 14 }}
+            tick={{ fill: 'var(--color-muted-foreground)', fontSize: 12 }}
             tickLine={false}
             axisLine={{ stroke: 'var(--color-border)' }}
-            tickFormatter={axisTickFormatter}
+            tickFormatter={(tick) => historyAxisTickLabel(Number(tick), spanMs)}
           />
           <YAxis
             domain={yDomain ?? ['auto', 'auto']}
-            tick={{ fill: 'var(--color-muted-foreground)', fontSize: 14 }}
+            tick={{ fill: 'var(--color-muted-foreground)', fontSize: 12 }}
             tickLine={false}
             axisLine={false}
             width={40}
@@ -131,10 +129,10 @@ export function MetricChart({
             type="monotone"
             dataKey="value"
             stroke={color}
-            strokeWidth={2.5}
+            strokeWidth={2}
             fill={`url(#${gradientId})`}
             dot={false}
-            isAnimationActive={!reduced}
+            isAnimationActive={false}
           />
         </AreaChart>
       </ResponsiveContainer>

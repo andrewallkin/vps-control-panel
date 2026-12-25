@@ -11,6 +11,7 @@ import {
   CardBody,
   PageHeader,
   Select,
+  Switch,
   Table,
   TableContainer,
   TBody,
@@ -218,8 +219,8 @@ export function RulesPage() {
           </span>
         </h2>
         <TableContainer>
-          <Table className="min-w-[720px]">
-            <THead>
+          <Table className="block md:table">
+            <THead className="hidden md:table-header-group">
               <TR className="border-b border-border bg-muted/40 hover:bg-muted/40">
                 <TH scope="col" className="whitespace-nowrap px-3 font-medium normal-case tracking-normal">
                   Order
@@ -241,59 +242,107 @@ export function RulesPage() {
                 </TH>
               </TR>
             </THead>
-            <TBody>
-              {rules.map((rule, index) => (
-                <TR key={rule.id}>
-                  <TD className="whitespace-nowrap px-3 font-mono text-sm tabular-nums">{index + 1}</TD>
-                  <TD className="whitespace-nowrap px-3 font-medium">{rule.name}</TD>
-                  <TD className="max-w-xl px-3 text-muted-foreground">
-                    {rule.description.trim() || describeExpression(rule.expression)}
-                  </TD>
-                  <TD className="whitespace-nowrap px-3">
-                    <ActionBadge action={rule.action} />
-                  </TD>
-                  <TD className="whitespace-nowrap px-3">
-                    <Badge tone={rule.enabled ? 'success' : 'neutral'} dot>
-                      {rule.enabled ? 'Active' : 'Disabled'}
-                    </Badge>
-                  </TD>
-                  <TD className="whitespace-nowrap px-3">
-                    <div className="flex items-center justify-end gap-2">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="min-h-11"
-                        leftIcon={<PencilSimple weight="regular" aria-hidden className="size-4" />}
-                        onClick={() =>
-                          setEditor({
-                            mode: 'edit',
-                            ruleId: rule.id,
-                            draft: draftFromRule(rule, rules),
-                          })
-                        }
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        className="min-h-11"
-                        aria-label={`Delete ${rule.name}`}
-                        leftIcon={<Trash weight="regular" aria-hidden className="size-4" />}
-                        onClick={() => setDeleteTarget(rule)}
-                      >
-                        Delete
-                      </Button>
-                    </div>
-                  </TD>
-                </TR>
-              ))}
+            <TBody className="block divide-y divide-border md:table-row-group">
+              {rules.map((rule, index) => {
+                const summary = rule.description.trim() || describeExpression(rule.expression)
+                const showRawExpression =
+                  rule.description.trim() === '' && rule.expression.trim().length > 100
+                return (
+                  <TR
+                    key={rule.id}
+                    className="flex flex-col gap-2.5 px-4 py-4 md:table-row md:p-0"
+                  >
+                    <TD className="flex items-center justify-between gap-2 p-0 font-mono text-sm tabular-nums md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                      <span aria-hidden="true" className="font-sans text-xs text-muted-foreground md:hidden">Order</span>
+                      <span>{index + 1}</span>
+                    </TD>
+                    <TD className="flex items-center justify-between gap-2 p-0 font-medium md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                      <span aria-hidden="true" className="text-xs font-normal text-muted-foreground md:hidden">Name</span>
+                      <span className="text-right font-semibold md:text-left md:font-medium">{rule.name}</span>
+                    </TD>
+                    <TD className="min-w-0 p-0 text-sm text-muted-foreground md:table-cell md:max-w-xl md:px-3 md:py-3">
+                      {showRawExpression ? (
+                        <div className="space-y-1">
+                          <p className="line-clamp-2 break-words">{summary}</p>
+                          <details className="text-xs">
+                            <summary className="cursor-pointer font-medium text-accent hover:underline">
+                              Show full expression
+                            </summary>
+                            <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-muted/60 p-2 font-mono text-xs text-foreground">
+                              {rule.expression}
+                            </pre>
+                          </details>
+                        </div>
+                      ) : (
+                        <span className="break-words">{summary}</span>
+                      )}
+                    </TD>
+                    <TD className="flex items-center justify-between gap-2 p-0 md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                      <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Action</span>
+                      <ActionBadge action={rule.action} />
+                    </TD>
+                    <TD className="flex items-center justify-between gap-2 p-0 md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                      <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Status</span>
+                      <div className="inline-flex items-center gap-2.5">
+                        <Badge tone={rule.enabled ? 'success' : 'neutral'} dot>
+                          {rule.enabled ? 'Active' : 'Disabled'}
+                        </Badge>
+                        <Switch
+                          checked={rule.enabled}
+                          aria-label={`Toggle ${rule.name}`}
+                          disabled={saveMutation.isPending}
+                          onCheckedChange={(checked) => {
+                            setActionError(null)
+                            const nextDraft: RuleDraft = {
+                              ...draftFromRule(rule, rules),
+                              enabled: checked,
+                            }
+                            saveMutation.mutate({
+                              current: { mode: 'edit', ruleId: rule.id, draft: nextDraft },
+                              draft: nextDraft,
+                            })
+                          }}
+                        />
+                      </div>
+                    </TD>
+                    <TD className="p-0 pt-1 md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="min-h-11"
+                          leftIcon={<PencilSimple weight="regular" aria-hidden className="size-4" />}
+                          onClick={() =>
+                            setEditor({
+                              mode: 'edit',
+                              ruleId: rule.id,
+                              draft: draftFromRule(rule, rules),
+                            })
+                          }
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          className="min-h-11"
+                          aria-label={`Delete ${rule.name}`}
+                          leftIcon={<Trash weight="regular" aria-hidden className="size-4" />}
+                          onClick={() => setDeleteTarget(rule)}
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                    </TD>
+                  </TR>
+                )
+              })}
               {rulesQuery.isLoading ? (
                 <TableSkeletonRows columns={6} rows={4} />
               ) : null}
               {!rulesQuery.isLoading && rules.length === 0 ? (
-                <TR className="hover:bg-transparent">
-                  <TD colSpan={6} className="px-3 py-6 text-muted-foreground">
+                <TR className="block hover:bg-transparent md:table-row">
+                  <TD colSpan={6} className="block px-3 py-6 text-muted-foreground md:table-cell">
                     <span className="inline-flex items-center gap-2">
                       <Funnel weight="regular" aria-hidden className="size-4" />
                       {selectedDomain

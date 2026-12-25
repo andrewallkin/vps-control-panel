@@ -1,0 +1,23 @@
+{
+  "name": "VPS Control Panel",
+  "short_name": "VPS Panel",
+  "description": "Manage projects, domains, backups, databases, firewall rules, and live server metrics.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f6f4",
+  "theme_color": "#4338ca",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

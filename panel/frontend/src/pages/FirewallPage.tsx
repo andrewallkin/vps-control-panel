@@ -255,8 +255,8 @@ export function FirewallPage() {
         ) : null}
 
         <TableContainer>
-          <Table className="min-w-[800px]">
-            <THead>
+          <Table className="block md:table">
+            <THead className="hidden md:table-header-group">
               <TR className="border-b border-border bg-muted/40 hover:bg-muted/40">
                 <TH scope="col" className="whitespace-nowrap px-3 font-medium normal-case tracking-normal">
                   Port / range
@@ -281,7 +281,7 @@ export function FirewallPage() {
                 </TH>
               </TR>
             </THead>
-            <TBody className="divide-y divide-border">
+            <TBody className="block divide-y divide-border md:table-row-group">
               {rulesQuery.isPending ? <TableSkeletonRows columns={7} rows={5} /> : null}
               {rules.map((rule) => {
                 const locked = isRuleLocked(rule, cfOnly)
@@ -289,26 +289,43 @@ export function FirewallPage() {
                 const reason = lockReason(rule, cfOnly)
                 const sourceLabel = formatSource(rule.from)
                 return (
-                  <TR key={rule.number}>
-                    <TD className="whitespace-nowrap px-3 font-mono text-sm">{portLabel}</TD>
-                    <TD className="whitespace-nowrap px-3">{formatFamily(rule.v6)}</TD>
-                    <TD className="whitespace-nowrap px-3 font-mono text-sm">{rule.proto}</TD>
-                    <TD className="whitespace-nowrap px-3">{formatAction(rule.action)}</TD>
+                  <TR
+                    key={rule.number}
+                    className="flex flex-col gap-2 px-4 py-3.5 md:table-row md:p-0"
+                  >
+                    <TD className="flex items-center justify-between gap-2 p-0 font-mono text-sm md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                      <span aria-hidden="true" className="font-sans text-xs text-muted-foreground md:hidden">Port / range</span>
+                      <span className="font-semibold md:font-normal">{portLabel}</span>
+                    </TD>
+                    <TD className="flex items-center justify-between gap-2 p-0 text-sm md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                      <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Family</span>
+                      <span>{formatFamily(rule.v6)}</span>
+                    </TD>
+                    <TD className="flex items-center justify-between gap-2 p-0 font-mono text-sm md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                      <span aria-hidden="true" className="font-sans text-xs text-muted-foreground md:hidden">Proto</span>
+                      <span>{rule.proto}</span>
+                    </TD>
+                    <TD className="flex items-center justify-between gap-2 p-0 text-sm md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                      <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Action</span>
+                      <span>{formatAction(rule.action)}</span>
+                    </TD>
                     <TD
                       className={
                         sourceLabel === rule.from
-                          ? 'min-w-[8rem] break-all px-3 font-mono text-sm'
-                          : 'min-w-[8rem] px-3'
+                          ? 'flex items-center justify-between gap-2 p-0 font-mono text-sm md:table-cell md:min-w-[8rem] md:break-all md:px-3 md:py-3'
+                          : 'flex items-center justify-between gap-2 p-0 text-sm md:table-cell md:min-w-[8rem] md:px-3 md:py-3'
                       }
                     >
-                      {sourceLabel}
+                      <span aria-hidden="true" className="font-sans text-xs text-muted-foreground md:hidden">Source</span>
+                      <span className="break-all text-right md:text-left">{sourceLabel}</span>
                     </TD>
-                    <TD className="min-w-[8rem] break-words px-3 text-muted-foreground">
-                      {rule.comment || '—'}
+                    <TD className="flex items-center justify-between gap-2 p-0 text-sm text-muted-foreground md:table-cell md:min-w-[8rem] md:break-words md:px-3 md:py-3">
+                      <span aria-hidden="true" className="text-xs md:hidden">Comment</span>
+                      <span className="text-right md:text-left">{rule.comment || '—'}</span>
                     </TD>
-                    <TD className="whitespace-nowrap px-3">
+                    <TD className="p-0 pt-1 md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
                       <div className="flex items-center justify-end gap-2">
-                        <span className="inline-flex w-[7.5rem] shrink-0 items-center justify-end">
+                        <span className="inline-flex shrink-0 items-center justify-end md:w-[7.5rem]">
                           {locked ? (
                             <span
                               className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
@@ -338,8 +355,8 @@ export function FirewallPage() {
                 )
               })}
               {!rulesQuery.isPending && !rulesQuery.isError && rules.length === 0 ? (
-                <TR className="hover:bg-transparent">
-                  <TD colSpan={7} className="px-3 py-6 text-muted-foreground">
+                <TR className="block hover:bg-transparent md:table-row">
+                  <TD colSpan={7} className="block px-3 py-6 text-muted-foreground md:table-cell">
                     No firewall rules yet.
                   </TD>
                 </TR>
@@ -363,8 +380,8 @@ export function FirewallPage() {
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Reachable from the internet</h3>
           <TableContainer>
-            <Table className="min-w-[720px]">
-              <THead>
+            <Table className="block md:table">
+              <THead className="hidden md:table-header-group">
                 <TR className="border-b border-border bg-muted/40 hover:bg-muted/40">
                   <TH scope="col" className="whitespace-nowrap px-3 font-medium normal-case tracking-normal">
                     Port
@@ -386,20 +403,37 @@ export function FirewallPage() {
                   </TH>
                 </TR>
               </THead>
-              <TBody className="divide-y divide-border">
+              <TBody className="block divide-y divide-border md:table-row-group">
                 {exposureQuery.isPending ? <TableSkeletonRows columns={6} rows={4} /> : null}
                 {exposure.publicListeners.map((row) => {
                   const names = serviceAndProcess(row.process)
                   return (
-                    <TR key={row.key}>
-                      <TD className="whitespace-nowrap px-3 font-mono text-sm">{row.port}</TD>
-                      <TD className="whitespace-nowrap px-3 font-mono text-sm">{row.proto}</TD>
-                      <TD className="min-w-[6rem] px-3">{names.service}</TD>
-                      <TD className="min-w-[8rem] break-all px-3 font-mono text-sm text-muted-foreground">
-                        {names.program}
+                    <TR
+                      key={row.key}
+                      className="flex flex-col gap-1.5 px-4 py-3.5 md:table-row md:p-0"
+                    >
+                      <TD className="flex items-center justify-between gap-2 p-0 font-mono text-sm md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                        <span aria-hidden="true" className="font-sans text-xs text-muted-foreground md:hidden">Port</span>
+                        <span className="font-semibold md:font-normal">{row.port}</span>
                       </TD>
-                      <TD className="min-w-[6rem] px-3">{row.reach}</TD>
-                      <TD className="whitespace-nowrap px-3">
+                      <TD className="flex items-center justify-between gap-2 p-0 font-mono text-sm md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                        <span aria-hidden="true" className="font-sans text-xs text-muted-foreground md:hidden">Protocol</span>
+                        <span>{row.proto}</span>
+                      </TD>
+                      <TD className="flex items-center justify-between gap-2 p-0 text-sm md:table-cell md:min-w-[6rem] md:px-3 md:py-3">
+                        <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Service</span>
+                        <span>{names.service}</span>
+                      </TD>
+                      <TD className="flex items-center justify-between gap-2 p-0 font-mono text-sm text-muted-foreground md:table-cell md:min-w-[8rem] md:break-all md:px-3 md:py-3">
+                        <span aria-hidden="true" className="font-sans text-xs md:hidden">Process</span>
+                        <span className="break-all text-right md:text-left">{names.program}</span>
+                      </TD>
+                      <TD className="flex items-center justify-between gap-2 p-0 text-sm md:table-cell md:min-w-[6rem] md:px-3 md:py-3">
+                        <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Reach</span>
+                        <span>{row.reach}</span>
+                      </TD>
+                      <TD className="flex items-center justify-between gap-2 p-0 md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                        <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Status</span>
                         <PublicStatus expected={row.expected} port={row.port} />
                       </TD>
                     </TR>
@@ -408,8 +442,8 @@ export function FirewallPage() {
                 {!exposureQuery.isPending &&
                 !exposureQuery.isError &&
                 exposure.publicListeners.length === 0 ? (
-                  <TR className="hover:bg-transparent">
-                    <TD colSpan={6} className="px-3 py-6 text-muted-foreground">
+                  <TR className="block hover:bg-transparent md:table-row">
+                    <TD colSpan={6} className="block px-3 py-6 text-muted-foreground md:table-cell">
                       Nothing is reachable from the internet.
                     </TD>
                   </TR>
@@ -428,8 +462,8 @@ export function FirewallPage() {
               These programs are not reachable from the internet.
             </p>
             <TableContainer>
-              <Table className="min-w-[720px]">
-                <THead>
+              <Table className="block md:table">
+                <THead className="hidden md:table-header-group">
                   <TR className="border-b border-border bg-muted/40 hover:bg-muted/40">
                     <TH scope="col" className="min-w-[8rem] px-3 font-medium normal-case tracking-normal">
                       Address
@@ -451,25 +485,42 @@ export function FirewallPage() {
                     </TH>
                   </TR>
                 </THead>
-                <TBody className="divide-y divide-border">
+                <TBody className="block divide-y divide-border md:table-row-group">
                   {exposure.localListeners.map((row) => {
                     const names = serviceAndProcess(row.process)
                     return (
-                      <TR key={row.key}>
-                        <TD className="min-w-[8rem] break-all px-3">
-                          <span className="font-mono text-sm">{row.address}</span>
-                          {row.scopeLabel ? (
-                            <span className="ml-1.5 text-sm text-muted-foreground">{row.scopeLabel}</span>
-                          ) : null}
+                      <TR
+                        key={row.key}
+                        className="flex flex-col gap-1.5 px-4 py-3.5 md:table-row md:p-0"
+                      >
+                        <TD className="flex items-center justify-between gap-2 p-0 md:table-cell md:min-w-[8rem] md:break-all md:px-3 md:py-3">
+                          <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Address</span>
+                          <span className="break-all text-right md:text-left">
+                            <span className="font-mono text-sm">{row.address}</span>
+                            {row.scopeLabel ? (
+                              <span className="ml-1.5 text-sm text-muted-foreground">{row.scopeLabel}</span>
+                            ) : null}
+                          </span>
                         </TD>
-                        <TD className="whitespace-nowrap px-3 font-mono text-sm">{row.port}</TD>
-                        <TD className="whitespace-nowrap px-3 font-mono text-sm">{row.proto}</TD>
-                        <TD className="min-w-[6rem] px-3">{names.service}</TD>
-                        <TD className="min-w-[8rem] break-all px-3 font-mono text-sm text-muted-foreground">
-                          {names.program}
+                        <TD className="flex items-center justify-between gap-2 p-0 font-mono text-sm md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                          <span aria-hidden="true" className="font-sans text-xs text-muted-foreground md:hidden">Port</span>
+                          <span>{row.port}</span>
                         </TD>
-                        <TD className="min-w-[8rem] px-3 text-sm text-muted-foreground">
-                          {row.blockedByFirewall ? 'Blocked by the firewall' : 'Local only'}
+                        <TD className="flex items-center justify-between gap-2 p-0 font-mono text-sm md:table-cell md:whitespace-nowrap md:px-3 md:py-3">
+                          <span aria-hidden="true" className="font-sans text-xs text-muted-foreground md:hidden">Protocol</span>
+                          <span>{row.proto}</span>
+                        </TD>
+                        <TD className="flex items-center justify-between gap-2 p-0 text-sm md:table-cell md:min-w-[6rem] md:px-3 md:py-3">
+                          <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Service</span>
+                          <span>{names.service}</span>
+                        </TD>
+                        <TD className="flex items-center justify-between gap-2 p-0 font-mono text-sm text-muted-foreground md:table-cell md:min-w-[8rem] md:break-all md:px-3 md:py-3">
+                          <span aria-hidden="true" className="font-sans text-xs md:hidden">Process</span>
+                          <span className="break-all text-right md:text-left">{names.program}</span>
+                        </TD>
+                        <TD className="flex items-center justify-between gap-2 p-0 text-sm text-muted-foreground md:table-cell md:min-w-[8rem] md:px-3 md:py-3">
+                          <span aria-hidden="true" className="text-xs md:hidden">Status</span>
+                          <span>{row.blockedByFirewall ? 'Blocked by the firewall' : 'Local only'}</span>
                         </TD>
                       </TR>
                     )

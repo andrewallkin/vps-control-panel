@@ -90,27 +90,36 @@ function AuditResultBadge({ ok }: { ok: boolean }) {
 
 function AuditRow({ entry, nowMs }: { entry: AuditEntry; nowMs: number }) {
   return (
-    <TR>
-      <TD className="whitespace-nowrap font-mono text-sm text-muted-foreground">
+    <TR className="flex flex-col gap-2 px-4 py-3.5 md:table-row md:p-0">
+      <TD className="flex items-center justify-between gap-2 p-0 font-mono text-xs text-muted-foreground md:table-cell md:whitespace-nowrap md:px-4 md:py-3 md:text-sm">
+        <span aria-hidden="true" className="font-sans md:hidden">Time</span>
         <time dateTime={entry.time} title={formatDateTime(entry.time)}>
           {formatRelativeTime(entry.time, nowMs)}
         </time>
       </TD>
-      <TD>{auditSourceLabel(entry.source)}</TD>
-      <TD className="font-mono text-sm">{entry.operation}</TD>
-      <TD>
+      <TD className="flex items-center justify-between gap-2 p-0 text-sm md:table-cell md:px-4 md:py-3">
+        <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Source</span>
+        <span>{auditSourceLabel(entry.source)}</span>
+      </TD>
+      <TD className="flex items-center justify-between gap-2 p-0 font-mono text-sm md:table-cell md:px-4 md:py-3">
+        <span aria-hidden="true" className="font-sans text-xs text-muted-foreground md:hidden">Operation</span>
+        <span className="truncate font-semibold md:font-normal">{entry.operation}</span>
+      </TD>
+      <TD className="p-0 md:table-cell md:px-4 md:py-3">
         <details>
           <summary className="cursor-pointer text-sm text-muted-foreground">Params</summary>
-          <pre className="mt-2 max-h-40 overflow-auto rounded-lg border border-border bg-zinc-950 p-3 font-mono text-sm leading-relaxed text-zinc-200">
+          <pre className="mt-2 max-h-40 overflow-auto rounded-lg border border-border bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-200 sm:text-sm">
             {JSON.stringify(entry.params, null, 2)}
           </pre>
         </details>
       </TD>
-      <TD>
+      <TD className="flex items-center justify-between gap-2 p-0 md:table-cell md:px-4 md:py-3">
+        <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Result</span>
         <AuditResultBadge ok={entry.ok} />
       </TD>
-      <TD className="whitespace-nowrap text-right font-mono text-sm tabular-nums">
-        {entry.duration_ms} ms
+      <TD className="flex items-center justify-between gap-2 p-0 font-mono text-sm tabular-nums md:table-cell md:whitespace-nowrap md:px-4 md:py-3 md:text-right">
+        <span aria-hidden="true" className="font-sans text-xs text-muted-foreground md:hidden">Duration</span>
+        <span>{entry.duration_ms} ms</span>
       </TD>
     </TR>
   )
@@ -280,8 +289,8 @@ export function AuditPage() {
             Events
           </h2>
           <TableContainer>
-            <Table className="min-w-[800px]">
-              <THead>
+            <Table className="block md:table">
+              <THead className="hidden md:table-header-group">
                 <TR className="border-b border-border bg-muted/40 hover:bg-muted/40">
                   <TH scope="col" className="font-medium normal-case tracking-normal">Time</TH>
                   <TH scope="col" className="font-medium normal-case tracking-normal">Source</TH>
@@ -293,12 +302,12 @@ export function AuditPage() {
                   </TH>
                 </TR>
               </THead>
-              <TBody className="divide-y divide-border">
+              <TBody className="block divide-y divide-border md:table-row-group">
                 {auditQuery.isPending ? (
                   <TableSkeletonRows columns={6} rows={6} />
                 ) : entries.length === 0 ? (
-                  <TR className="hover:bg-transparent">
-                    <TD colSpan={6}>
+                  <TR className="block hover:bg-transparent md:table-row">
+                    <TD colSpan={6} className="block md:table-cell">
                       <EmptyState
                         icon={<FunnelSimple weight="regular" className="size-8" aria-hidden />}
                         title="No audit entries match these filters."

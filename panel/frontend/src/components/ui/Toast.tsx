@@ -46,8 +46,8 @@ const toneConfig: Record<
     role: 'status',
     live: 'polite',
     icon: <CheckCircle weight="fill" aria-hidden className="size-4 shrink-0" />,
-    surface: 'bg-[#ECFDF5] border-[#A7F3D0]/50',
-    iconClass: 'text-[#047857]',
+    surface: 'bg-success-soft border-success-border',
+    iconClass: 'text-success',
   },
   info: {
     role: 'status',
