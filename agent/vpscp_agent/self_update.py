@@ -2,9 +2,9 @@
 
 The update restarts this agent and rebuilds the panel container, so it must
 run detached from the agent's systemd cgroup (`systemd-run` transient unit)
-and write its output to a log file under the state dir that survives both
-restarts. The agent only starts the run and reports log progress; it never
-waits for the update to finish.
+and write its output and exit code under the state dir so both survive the
+restarts. The agent only starts the run and reports log/exit progress; it
+never waits for the update to finish.
 """
 
 import os
@@ -16,7 +16,9 @@ from vpscp_agent.config import Settings
 
 UPDATE_UNIT = "vpscp-self-update.service"
 LOG_FILENAME = "self-update.log"
+EXIT_CODE_FILENAME = "self-update.exit"
 REPO_HINT_FILENAME = "repo-dir"
+_ACTIVE_STATES = frozenset({"active", "activating", "reloading", "deactivating"})
 
 Runner = Callable[..., CommandResult]
 
@@ -57,19 +59,31 @@ def resolve_update_script(settings: Settings) -> Path | None:
 
 def is_running(runner: Runner, settings: Settings) -> bool:
     result = runner(
-        ["systemctl", "is-active", "--quiet", UPDATE_UNIT],
+        ["systemctl", "is-active", UPDATE_UNIT],
         check=False,
         timeout=15,
     )
-    return result.returncode == 0
+    if result.returncode == 0:
+        return True
+    return result.stdout.strip() in _ACTIVE_STATES
 
 
 def start(runner: Runner, settings: Settings, script: Path) -> Path:
     """Launch update.sh --pull as a transient systemd unit; return the log path."""
     log_path = settings.state_dir / LOG_FILENAME
+    exit_path = settings.state_dir / EXIT_CODE_FILENAME
     settings.state_dir.mkdir(parents=True, exist_ok=True)
-    # Truncate so `since` offsets into the log always refer to this run.
+    # Truncate log and clear any previous exit code so offsets and status always
+    # refer to this run.
     log_path.write_text("", encoding="utf-8")
+    exit_path.unlink(missing_ok=True)
+    wrapper = (
+        '"$1" --pull; '
+        "rc=$?; "
+        'tmp="${2}.tmp"; '
+        'printf "%d\\n" "$rc" > "$tmp" && mv -f "$tmp" "$2"; '
+        'exit "$rc"'
+    )
     args = [
         "systemd-run",
         "--unit",
@@ -81,8 +95,15 @@ def start(runner: Runner, settings: Settings, script: Path) -> Path:
         f"WorkingDirectory={script.parent}",
         "--property",
         f"StandardOutput=append:{log_path}",
+        "--property",
+        f"StandardError=append:{log_path}",
+        "--",
+        "/bin/sh",
+        "-c",
+        wrapper,
+        "vpscp-self-update",
         str(script),
-        "--pull",
+        str(exit_path),
     ]
     result = runner(args, check=False, timeout=30)
     if result.returncode != 0:
@@ -94,15 +115,32 @@ def start(runner: Runner, settings: Settings, script: Path) -> Path:
     return log_path
 
 
+def _read_exit_code(exit_path: Path) -> int | None:
+    try:
+        raw = exit_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
 def read_log(runner: Runner, settings: Settings, since: int) -> dict[str, object]:
     log_path = settings.state_dir / LOG_FILENAME
+    exit_path = settings.state_dir / EXIT_CODE_FILENAME
+    # Check unit state BEFORE reading files so that once `running` is False,
+    # all output flushed before exit and the exit code are already on disk.
+    running = is_running(runner, settings)
     try:
         text = log_path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         text = ""
     lines = text.splitlines()
+    exit_code = None if running else _read_exit_code(exit_path)
     return {
-        "running": is_running(runner, settings),
+        "running": running,
+        "exit_code": exit_code,
         "lines": lines[since:],
         "next": len(lines),
     }

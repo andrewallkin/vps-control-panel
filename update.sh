@@ -25,7 +25,11 @@ parse_args() {
     return 0
   fi
   [[ $# -eq 1 && "$1" == "--pull" ]] || die "usage: sudo ./update.sh [--pull]"
-  git -C "${REPO_DIR}" pull --ff-only
+  log "Pulling latest code"
+  git_pull_repo "${REPO_DIR}" || die "git pull failed"
+  # Re-exec the updated script without --pull so changes to update.sh itself
+  # take effect on this run.
+  exec bash "${REPO_DIR}/update.sh"
 }
 
 agent_curl() {

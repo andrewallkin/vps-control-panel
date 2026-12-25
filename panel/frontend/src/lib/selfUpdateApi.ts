@@ -7,6 +7,7 @@ export interface SelfUpdateStart {
 
 export interface SelfUpdateStatus {
   running: boolean
+  exit_code?: number | null
   lines: string[]
   next: number
 }
