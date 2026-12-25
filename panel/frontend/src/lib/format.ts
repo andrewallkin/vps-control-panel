@@ -19,8 +19,20 @@ function pad2(value: number): string {
   return value.toString().padStart(2, '0')
 }
 
+// Timestamps without a UTC offset (e.g. legacy SQLite-backed rows) must be
+// parsed as UTC, matching the backend's convention; the browser would
+// otherwise parse them as local time and show wrong "x ago" values.
+const NAIVE_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/
+
+export function parseTimestampMs(iso: string): number {
+  if (NAIVE_ISO_RE.test(iso)) {
+    return Date.parse(`${iso}Z`)
+  }
+  return Date.parse(iso)
+}
+
 export function formatDateTime(iso: string): string {
-  const date = new Date(iso)
+  const date = new Date(parseTimestampMs(iso))
   if (Number.isNaN(date.getTime())) {
     return iso
   }
@@ -141,7 +153,7 @@ function formatRelativeCore(iso: string, eventMs: number, nowMs: number): string
 }
 
 export function formatRelativeTime(iso: string, nowMs: number): string {
-  const parsedMs = Date.parse(iso)
+  const parsedMs = parseTimestampMs(iso)
   if (!Number.isFinite(parsedMs)) {
     return iso
   }
@@ -149,7 +161,7 @@ export function formatRelativeTime(iso: string, nowMs: number): string {
 }
 
 export function formatIsoRelative(iso: string, nowMs: number): string {
-  const eventMs = Date.parse(iso)
+  const eventMs = parseTimestampMs(iso)
   if (!Number.isFinite(eventMs)) {
     return '—'
   }
@@ -161,11 +173,11 @@ export function formatDeployDuration(
   finishedAt: string | null,
   nowMs: number,
 ): string {
-  const startMs = Date.parse(startedAt)
+  const startMs = parseTimestampMs(startedAt)
   if (!Number.isFinite(startMs)) {
     return '—'
   }
-  const endMs = finishedAt ? Date.parse(finishedAt) : nowMs
+  const endMs = finishedAt ? parseTimestampMs(finishedAt) : nowMs
   if (!Number.isFinite(endMs)) {
     return '—'
   }
@@ -184,7 +196,7 @@ export function formatDeployDuration(
 }
 
 export function formatPushedAtRelative(pushedAtIso: string, nowMs: number): string {
-  const pushedMs = Date.parse(pushedAtIso)
+  const pushedMs = parseTimestampMs(pushedAtIso)
   if (!Number.isFinite(pushedMs)) {
     return '—'
   }

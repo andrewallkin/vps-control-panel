@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatBytes,
   formatDateTime,
+  formatDeployDuration,
   formatPercent,
   formatIsoRelative,
   formatRelativeTime,
@@ -101,6 +102,13 @@ describe('formatRelativeTime', () => {
     expect(formatRelativeTime('not-a-date', now)).toBe('not-a-date')
   })
 
+  it('treats offset-less timestamps as UTC', () => {
+    // Backend timestamps without an offset are UTC; parsing them as browser
+    // local time made a just-started deploy show as hours ago.
+    const naive = '2026-01-15T11:55:00'
+    expect(formatRelativeTime(naive, now)).toBe('5m ago')
+  })
+
   it('returns just now for sub-minute future deltas', () => {
     const iso = new Date(now + 30_000).toISOString()
     expect(formatRelativeTime(iso, now)).toBe('just now')
@@ -140,5 +148,27 @@ describe('formatIsoRelative', () => {
 
   it('returns em dash when parsing fails', () => {
     expect(formatIsoRelative('not-a-date', now)).toBe('—')
+  })
+
+  it('treats offset-less timestamps as UTC', () => {
+    const naive = '2026-01-15T11:55:00'
+    expect(formatIsoRelative(naive, now)).toBe('5m ago')
+    expect(formatIsoRelative(naive, now)).toBe(
+      formatIsoRelative('2026-01-15T11:55:00Z', now),
+    )
+    expect(formatIsoRelative(`${naive}.123456`, now)).toBe(
+      formatIsoRelative('2026-01-15T11:55:00.123456Z', now),
+    )
+  })
+})
+
+describe('formatDeployDuration', () => {
+  const now = Date.UTC(2026, 0, 15, 12, 5, 0)
+
+  it('treats offset-less timestamps as UTC', () => {
+    expect(formatDeployDuration('2026-01-15T12:00:00', null, now)).toBe('5m')
+    expect(
+      formatDeployDuration('2026-01-15T12:00:00', '2026-01-15T12:04:30', now),
+    ).toBe('4m 30s')
   })
 })

@@ -9,7 +9,27 @@ from sqlalchemy.exc import IntegrityError
 
 import vpscp_panel.db as db_module
 from vpscp_panel.agent_client import AgentClient
+from vpscp_panel.deploy_ops import deploy_row_payload
 from vpscp_panel.models import Deploy, Domain, Project, ProjectService
+
+
+def test_deploy_row_payload_serializes_naive_timestamps_as_utc():
+    """SQLite stores panel timestamps without an offset; the API must still
+    emit explicit +00:00 so browsers don't parse them as local time (a just
+    started deploy would show as '2h ago')."""
+    row = Deploy(
+        project_slug="myapp",
+        started_at=datetime(2025, 6, 15, 12, 0, 0),
+        finished_at=datetime(2025, 6, 15, 12, 5, 0),
+        status="succeeded",
+        tags_json="{}",
+        log="",
+        trigger="deploy",
+        commit=None,
+    )
+    payload = deploy_row_payload(row)
+    assert payload["started_at"] == "2025-06-15T12:00:00+00:00"
+    assert payload["finished_at"] == "2025-06-15T12:05:00+00:00"
 
 
 def _ready_project(

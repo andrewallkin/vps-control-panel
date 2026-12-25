@@ -12,14 +12,15 @@ from vpscp_panel.deploy_ops import project_creation_ready
 from vpscp_panel.models import Deploy, Project, ProjectHostname, ProjectRoute
 from vpscp_panel.project_creation import hostname_fqdn
 from vpscp_panel.project_runtime import runtime_status_from_ps
+from vpscp_panel.timeutil import as_utc
 
 
 def _last_deploy_payload(row: Deploy) -> dict[str, Any]:
     return {
         "id": row.id,
         "status": row.status,
-        "started_at": row.started_at.isoformat(),
-        "finished_at": row.finished_at.isoformat() if row.finished_at else None,
+        "started_at": as_utc(row.started_at).isoformat(),
+        "finished_at": as_utc(row.finished_at).isoformat() if row.finished_at else None,
     }
 
 
