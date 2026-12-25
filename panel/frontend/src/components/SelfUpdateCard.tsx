@@ -1,9 +1,13 @@
 import { ArrowClockwise } from '@phosphor-icons/react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, apiErrorDetail, isStepUpRequired } from '../lib/api'
 import { fetchPanelHealth } from '../lib/healthApi'
-import { fetchSelfUpdateStatus, startSelfUpdate } from '../lib/selfUpdateApi'
+import {
+  fetchSelfUpdateStatus,
+  startSelfUpdate,
+  type SelfUpdateStatus,
+} from '../lib/selfUpdateApi'
 import { ConfirmDialog } from './ConfirmDialog'
 import { StepUpDialog } from './StepUpDialog'
 import { Alert, Badge, Button, Card, CardBody } from './ui'
@@ -30,19 +34,42 @@ function endsWithError(lines: string[]): boolean {
   return false
 }
 
+function isUpdateSuccess(status: SelfUpdateStatus, allLines: string[]): boolean {
+  if (typeof status.exit_code === 'number') {
+    return status.exit_code === 0
+  }
+  if (status.exit_code === null) {
+    return false
+  }
+  // Legacy agent without exit_code: require the final marker and no trailing error.
+  return allLines.some((line) => line.trim() === '==> Done') && !endsWithError(allLines)
+}
+
 export function SelfUpdateCard() {
   const queryClient = useQueryClient()
   const [phase, setPhase] = useState<Phase>('idle')
   const [lines, setLines] = useState<string[]>([])
   const [version, setVersion] = useState<string | null>(null)
+  const [exitCode, setExitCode] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [stepUpOpen, setStepUpOpen] = useState(false)
   const nextOffset = useRef(0)
   const startedAt = useRef(0)
+  const linesRef = useRef<string[]>([])
   const logRef = useRef<HTMLPreElement>(null)
 
   const busy = phase === 'updating' || phase === 'reconnecting'
+
+  const recordLines = useCallback((added: string[]): string[] => {
+    if (added.length === 0) {
+      return linesRef.current
+    }
+    const combined = appendLines(linesRef.current, added)
+    linesRef.current = combined
+    setLines(combined)
+    return combined
+  }, [])
 
   useEffect(() => {
     if (lines.length === 0) {
@@ -67,12 +94,12 @@ export function SelfUpdateCard() {
           return
         }
         nextOffset.current = status.next
-        const combined = appendLines(lines, status.lines)
-        setLines(combined)
+        const combined = recordLines(status.lines)
         if (!status.running) {
           // The panel is still reachable, so the rebuild did not drop us:
           // the run finished (or failed before reaching the rebuild).
-          setPhase(endsWithError(combined) ? 'failed' : 'complete')
+          setExitCode(typeof status.exit_code === 'number' ? status.exit_code : null)
+          setPhase(isUpdateSuccess(status, combined) ? 'complete' : 'failed')
           return
         }
         timer = setTimeout(() => void poll(), LOG_POLL_MS)
@@ -89,8 +116,7 @@ export function SelfUpdateCard() {
         clearTimeout(timer)
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase])
+  }, [phase, recordLines])
 
   useEffect(() => {
     if (phase !== 'reconnecting') {
@@ -110,22 +136,37 @@ export function SelfUpdateCard() {
         if (cancelled) {
           return
         }
-        setVersion(health.version)
-        let failed = false
+        let status: SelfUpdateStatus
         try {
-          const status = await fetchSelfUpdateStatus(nextOffset.current)
+          status = await fetchSelfUpdateStatus(nextOffset.current)
+        } catch (error) {
           if (cancelled) {
             return
           }
-          nextOffset.current = status.next
-          const combined = appendLines(lines, status.lines)
-          setLines(combined)
-          failed = endsWithError(combined)
-        } catch {
-          // The panel answered health but not the agent; treat the update as
-          // finished — health only returns once the rebuilt stack is up.
+          if (error instanceof ApiError && error.status === 401) {
+            // Session was invalidated across the rebuild; panel itself is up.
+            setVersion(health.version)
+            setPhase('complete')
+            return
+          }
+          // Agent is still restarting; keep waiting rather than assuming success.
+          timer = setTimeout(() => void poll(), HEALTH_POLL_MS)
+          return
         }
-        setPhase(failed ? 'failed' : 'complete')
+        if (cancelled) {
+          return
+        }
+        nextOffset.current = status.next
+        const combined = recordLines(status.lines)
+        if (status.running) {
+          // Agent restarted mid-update while update.sh is still running
+          // (e.g. before rebuilding the panel stack); resume tailing logs.
+          setPhase('updating')
+          return
+        }
+        setVersion(health.version)
+        setExitCode(typeof status.exit_code === 'number' ? status.exit_code : null)
+        setPhase(isUpdateSuccess(status, combined) ? 'complete' : 'failed')
       } catch {
         timer = setTimeout(() => void poll(), HEALTH_POLL_MS)
       }
@@ -137,8 +178,7 @@ export function SelfUpdateCard() {
         clearTimeout(timer)
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase])
+  }, [phase, recordLines])
 
   useEffect(() => {
     if (phase !== 'complete' && phase !== 'failed') {
@@ -152,7 +192,9 @@ export function SelfUpdateCard() {
     onSuccess: () => {
       startedAt.current = Date.now()
       nextOffset.current = 0
+      linesRef.current = []
       setVersion(null)
+      setExitCode(null)
       setLines([])
       setActionError(null)
       setPhase('updating')
@@ -169,7 +211,7 @@ export function SelfUpdateCard() {
         )
         return
       }
-      setActionError('Could not start the update.')
+      setActionError(apiErrorDetail(error) || 'Could not start the update.')
     },
   })
 
@@ -226,6 +268,7 @@ export function SelfUpdateCard() {
         ) : null}
         {phase === 'failed' ? (
           <Alert tone="danger" title="Update failed.">
+            {exitCode !== null ? `The update exited with code ${exitCode}. ` : ''}
             Review the log below. To recover, connect over SSH and run `sudo ./update.sh` in the
             repository checkout.
           </Alert>

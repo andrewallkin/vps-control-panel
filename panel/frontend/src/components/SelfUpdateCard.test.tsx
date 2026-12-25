@@ -46,6 +46,7 @@ describe('SelfUpdateCard', () => {
         return Promise.resolve(
           jsonResponse({
             running: false,
+            exit_code: 0,
             lines: ['==> Updating agent', '==> Rebuilding panel stack', '==> Done'],
             next: 3,
           }),
@@ -64,6 +65,135 @@ describe('SelfUpdateCard', () => {
     expect(await screen.findByText('Update finished.')).toBeVisible()
     expect(screen.getByText(/==> Done/)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Reload page' })).toBeVisible()
+  })
+
+  it('reports failure when the update exits non-zero even without an error: prefix', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/api/update/self')) {
+        return Promise.resolve(jsonResponse({ status: 'started' }))
+      }
+      if (url.includes('/api/update/status')) {
+        return Promise.resolve(
+          jsonResponse({
+            running: false,
+            exit_code: 128,
+            lines: [
+              "fatal: detected dubious ownership in repository at '/home/andrew/vps-control-panel'",
+              'To add an exception for this directory, call:',
+              '',
+              '    git config --global --add safe.directory /home/andrew/vps-control-panel',
+            ],
+            next: 4,
+          }),
+        )
+      }
+      return Promise.resolve(jsonResponse({}))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderWithProviders(<SelfUpdateCard />)
+
+    await user.click(screen.getByRole('button', { name: /update now/i }))
+    await user.click(await screen.findByRole('button', { name: 'Update now' }))
+
+    expect(await screen.findByText('Update failed.')).toBeVisible()
+    expect(screen.getByText(/exited with code 128/)).toBeVisible()
+    expect(screen.getByText(/dubious ownership/)).toBeVisible()
+    expect(screen.queryByText('Update finished.')).toBeNull()
+  })
+
+  it('reports failure when the update stops without recording an exit code', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/api/update/self')) {
+        return Promise.resolve(jsonResponse({ status: 'started' }))
+      }
+      if (url.includes('/api/update/status')) {
+        return Promise.resolve(
+          jsonResponse({
+            running: false,
+            exit_code: null,
+            lines: ['==> Pulling latest code'],
+            next: 1,
+          }),
+        )
+      }
+      return Promise.resolve(jsonResponse({}))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderWithProviders(<SelfUpdateCard />)
+
+    await user.click(screen.getByRole('button', { name: /update now/i }))
+    await user.click(await screen.findByRole('button', { name: 'Update now' }))
+
+    expect(await screen.findByText('Update failed.')).toBeVisible()
+    expect(screen.queryByText('Update finished.')).toBeNull()
+  })
+
+  it('accumulates log lines across multiple polls and resumes after an agent restart', async () => {
+    let statusCalls = 0
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/api/update/self')) {
+        return Promise.resolve(jsonResponse({ status: 'started' }))
+      }
+      if (url.includes('/api/health')) {
+        return Promise.resolve(jsonResponse({ ok: true, version: '0.2.0' }))
+      }
+      if (url.includes('/api/update/status')) {
+        statusCalls += 1
+        if (statusCalls === 1) {
+          return Promise.resolve(
+            jsonResponse({
+              running: true,
+              exit_code: null,
+              lines: ['==> Pulling latest code', '==> Updating agent'],
+              next: 2,
+            }),
+          )
+        }
+        if (statusCalls === 2) {
+          // Agent socket briefly unavailable while vpscp-agent restarts.
+          return Promise.resolve(jsonResponse({ detail: 'agent unavailable' }, 502))
+        }
+        if (statusCalls === 3) {
+          // Agent is back up, but update.sh is still rebuilding the panel.
+          return Promise.resolve(
+            jsonResponse({
+              running: true,
+              exit_code: null,
+              lines: ['==> Rebuilding panel stack'],
+              next: 3,
+            }),
+          )
+        }
+        return Promise.resolve(
+          jsonResponse({
+            running: false,
+            exit_code: 0,
+            lines: ['==> Done'],
+            next: 4,
+          }),
+        )
+      }
+      return Promise.resolve(jsonResponse({}))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderWithProviders(<SelfUpdateCard />)
+
+    await user.click(screen.getByRole('button', { name: /update now/i }))
+    await user.click(await screen.findByRole('button', { name: 'Update now' }))
+
+    expect(await screen.findByText('Update finished.', {}, { timeout: 10000 })).toBeVisible()
+    const log = screen.getByLabelText('Self-update log')
+    expect(log.textContent).toContain('==> Pulling latest code')
+    expect(log.textContent).toContain('==> Updating agent')
+    expect(log.textContent).toContain('==> Rebuilding panel stack')
+    expect(log.textContent).toContain('==> Done')
+    expect(statusCalls).toBe(4)
   })
 
   it('surfaces the running-jobs conflict from the API', async () => {

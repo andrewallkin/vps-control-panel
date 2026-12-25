@@ -45,7 +45,7 @@ def update_transport(agent_requests):
         if path == "/v1/update/status" and request.method == "GET":
             return httpx.Response(
                 200,
-                json={"running": False, "lines": ["==> Done"], "next": 2},
+                json={"running": False, "exit_code": 0, "lines": ["==> Done"], "next": 2},
             )
         return httpx.Response(404, json={"detail": "not found"})
 
@@ -126,6 +126,11 @@ def test_status_proxies_since_param(update_client, admin_user, frozen_time, agen
     login(update_client, admin_user, frozen_time)
     response = update_client.get("/api/update/status", params={"since": 5})
     assert response.status_code == 200
-    assert response.json() == {"running": False, "lines": ["==> Done"], "next": 2}
+    assert response.json() == {
+        "running": False,
+        "exit_code": 0,
+        "lines": ["==> Done"],
+        "next": 2,
+    }
     status_requests = [r for r in agent_requests if r.url.path == "/v1/update/status"]
     assert status_requests[-1].url.params.get("since") == "5"
