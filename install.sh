@@ -131,8 +131,8 @@ setup_swap() {
     fallocate -l "${SWAP_SIZE}" /swapfile
   fi
   chmod 600 /swapfile
-  if ! blkid -o value -s TYPE /swapfile 2>/dev/null | grep -qx swap; then
-    if ! file -b /swapfile 2>/dev/null | grep -qi 'swap file'; then
+  if [[ "$(blkid -o value -s TYPE /swapfile 2>/dev/null)" != "swap" ]]; then
+    if [[ "$(file -b /swapfile 2>/dev/null)" != *"swap file"* ]]; then
       mkswap /swapfile
     fi
   fi
