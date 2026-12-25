@@ -7,7 +7,10 @@ export const Tabs = TabsPrimitive.Root
 export function TabsList({ className, ...props }: ComponentPropsWithoutRef<typeof TabsPrimitive.List>) {
   return (
     <TabsPrimitive.List
-      className={cn('flex gap-6 border-b border-border', className)}
+      className={cn(
+        'no-scrollbar flex max-w-full flex-nowrap gap-5 overflow-x-auto border-b border-border sm:gap-6',
+        className,
+      )}
       {...props}
     />
   )
@@ -21,7 +24,7 @@ export function TabsTrigger({
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'relative -mb-px pb-3 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground cursor-pointer',
+        'relative -mb-px shrink-0 whitespace-nowrap pb-3 pt-1 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground cursor-pointer',
         'data-[state=active]:font-semibold data-[state=active]:text-accent',
         'after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-transparent data-[state=active]:after:bg-accent',
         className,

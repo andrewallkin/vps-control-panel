@@ -41,7 +41,7 @@ export const Switch = forwardRef<HTMLButtonElement, SwitchProps>(function Switch
     >
       <span
         className={cn(
-          'pointer-events-none block size-4 rounded-full bg-card shadow-sm transition-transform duration-150',
+          'pointer-events-none block size-4 rounded-full bg-white shadow-sm transition-transform duration-150',
           checked ? 'translate-x-[22px]' : 'translate-x-0.5',
         )}
       />

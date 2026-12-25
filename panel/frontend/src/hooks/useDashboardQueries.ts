@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   fetchContainerMetrics,
   fetchCurrentMetrics,
@@ -6,6 +6,8 @@ import {
   fetchDockerDf,
   fetchMetricsHistory,
 } from '../lib/dashboardApi'
+
+export type MetricsHistoryHours = 1 | 6 | 24 | 168
 
 export function useCurrentMetricsQuery() {
   return useQuery({
@@ -15,10 +17,11 @@ export function useCurrentMetricsQuery() {
   })
 }
 
-export function useMetricsHistoryQuery() {
+export function useMetricsHistoryQuery(hours: MetricsHistoryHours = 24) {
   return useQuery({
-    queryKey: ['metrics', 'history', 24],
-    queryFn: () => fetchMetricsHistory(24),
+    queryKey: ['metrics', 'history', hours],
+    queryFn: () => fetchMetricsHistory(hours),
+    placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   })
 }

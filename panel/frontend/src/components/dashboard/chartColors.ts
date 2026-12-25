@@ -1,3 +1,3 @@
-/** Studio dashboard chart palette */
-export const CHART_PRIMARY = '#4338CA'
-export const CHART_SECONDARY = '#6366F1'
+/** Dashboard chart palette — adapts cleanly across light and dark themes */
+export const CHART_PRIMARY = 'var(--color-accent)'
+export const CHART_SECONDARY = '#10B981'

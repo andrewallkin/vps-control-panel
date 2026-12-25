@@ -1,3 +1,11 @@
+import {
+  ArrowLeft,
+  ArrowClockwise,
+  ArrowSquareOut,
+  Check,
+  Copy,
+  GitCommit,
+} from '@phosphor-icons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useUnsavedChangesWarning } from '../hooks/useUnsavedChangesWarning'
@@ -20,7 +28,8 @@ import { composeServiceStatusVariant } from '../lib/composeServiceStatus'
 import { fetchContainerMetrics } from '../lib/dashboardApi'
 import { fetchDomains } from '../lib/domainsApi'
 import type { EnvRow } from '../lib/envEditorUtils'
-import { formatBytes, formatStartedAt } from '../lib/format'
+import { findSharedCommits } from '../lib/deployTags'
+import { formatBytes, formatPushedAtRelative, formatStartedAt } from '../lib/format'
 import {
   entriesToEnvRows,
   envKeysToPatchUnset,
@@ -76,6 +85,7 @@ import {
   putProjectRouting,
   putProjectServices,
   redeployDeploy,
+  restartProjectCompose,
   migrateProject,
   startProjectDeploy,
   type ProjectDetail,
@@ -128,9 +138,9 @@ function ServiceImageCell({ image }: { image: string }) {
   const name = splitAt > 0 ? image.slice(0, splitAt) : image
   const tag = splitAt > 0 ? image.slice(splitAt + 1) : null
   return (
-    <span className="font-mono text-sm leading-5">
-      <span className="block whitespace-nowrap">{name}</span>
-      {tag ? <span className="block whitespace-nowrap text-muted-foreground">{tag}</span> : null}
+    <span className="block font-mono text-xs leading-5 sm:text-sm">
+      <span className="block truncate md:whitespace-nowrap">{name}</span>
+      {tag ? <span className="block truncate text-muted-foreground md:whitespace-nowrap">{tag}</span> : null}
     </span>
   )
 }
@@ -225,6 +235,10 @@ export function ProjectPage() {
   const [servicesMappingValid, setServicesMappingValid] = useState(true)
   const [detectComposeError, setDetectComposeError] = useState<string | null>(null)
   const [detectComposeBusy, setDetectComposeBusy] = useState(false)
+  const [restartConfirmOpen, setRestartConfirmOpen] = useState(false)
+  const [restartError, setRestartError] = useState<string | null>(null)
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null)
+  const [syncClock] = useState(() => Date.now())
 
   useEffect(() => {
     const onHashChange = () => setActiveTab(tabFromHash(window.location.hash))
@@ -348,6 +362,33 @@ export function ProjectPage() {
       void queryClient.invalidateQueries({ queryKey: ['project', slug, 'deploys'] })
     },
   })
+
+  const restartMutation = useMutation({
+    mutationFn: () => restartProjectCompose(slug),
+    onSuccess: () => {
+      setRestartConfirmOpen(false)
+      setRestartError(null)
+      toast({ title: 'Services restarted', tone: 'success' })
+      void queryClient.invalidateQueries({ queryKey: ['project', slug, 'compose-ps'] })
+    },
+    onError: (error) => {
+      setRestartError(mutationErrorMessage(error, 'Could not restart services.'))
+    },
+  })
+
+  const sharedCommits = useMemo(
+    () => findSharedCommits(tagsQuery.data?.services ?? []),
+    [tagsQuery.data?.services],
+  )
+
+  const activeSharedCommitKey = useMemo(() => {
+    const match = sharedCommits.find((commit) =>
+      Object.entries(commit.tagsByEnvVar).every(
+        ([envVar, tagName]) => selectedTags[envVar] === tagName,
+      ),
+    )
+    return match?.key ?? ''
+  }, [selectedTags, sharedCommits])
 
   const redeployMutation = useMutation({
     mutationFn: (deployId: number) => redeployDeploy(deployId),
@@ -784,12 +825,30 @@ export function ProjectPage() {
       ? runtimeStatusFromComposeServices(psQuery.data.services)
       : null
 
+  const copyPublicUrl = (url: string) => {
+    void navigator.clipboard?.writeText(url).then(() => {
+      setCopiedUrl(url)
+      window.setTimeout(() => {
+        setCopiedUrl((prev) => (prev === url ? null : prev))
+      }, 1500)
+    })
+  }
+
   return (
     <div className="flex w-full min-w-0 max-w-full flex-col gap-6">
       <PageHeader
+        breadcrumbs={
+          <Link
+            to="/projects"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft weight="regular" aria-hidden className="size-3.5" />
+            Projects
+          </Link>
+        }
         title={project.display_name}
         description={
-          <span className="flex flex-wrap items-center gap-3 text-base">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm sm:text-base">
             {headerRuntime ? (
               <Badge tone={runtimeStatusTone(headerRuntime)} dot>
                 {runtimeStatusLabel(headerRuntime)}
@@ -800,30 +859,38 @@ export function ProjectPage() {
                 href={primaryUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+                className="inline-flex max-w-full items-center gap-1 font-medium text-accent hover:underline"
               >
-                {primaryUrl}
+                <span className="truncate">{primaryUrl}</span>
+                <ArrowSquareOut weight="regular" aria-hidden className="size-3.5 shrink-0" />
               </a>
             ) : null}
-            <span className="text-sm text-muted-foreground">
+            <span className="font-mono text-xs text-muted-foreground sm:text-sm">
               {project.slug} · {project.branch}
             </span>
           </span>
         }
         actions={
-          <>
-            <Button type="button" aria-label="Open Deploy tab" onClick={() => selectTab('deploy')}>
-              Deploy
+          projectReady ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              leftIcon={<ArrowClockwise weight="regular" aria-hidden className="size-4" />}
+              disabled={restartMutation.isPending}
+              onClick={() => {
+                setRestartError(null)
+                setRestartConfirmOpen(true)
+              }}
+            >
+              Restart
             </Button>
-            <Button type="button" variant="secondary" aria-label="Open Logs tab" onClick={() => selectTab('logs')}>
-              Logs
-            </Button>
-          </>
+          ) : null
         }
       />
 
       <Tabs value={activeTab} onValueChange={(value) => selectTab(value as TabId)}>
-        <TabsList aria-label="Project sections" className="flex-wrap gap-1">
+        <TabsList aria-label="Project sections" className="gap-1">
           {TABS.map((tab) => (
             <TabsTrigger key={tab.id} value={tab.id}>
               {tab.label}
@@ -837,8 +904,8 @@ export function ProjectPage() {
           <section className="space-y-3">
             <h2 className="text-xl font-semibold tracking-tight">Services</h2>
             <TableContainer>
-              <Table>
-                <THead className="border-b border-border bg-muted/40">
+              <Table className="block md:table">
+                <THead className="hidden border-b border-border bg-muted/40 md:table-header-group">
                   <TR className="hover:bg-transparent">
                     <TH scope="col" className="whitespace-nowrap normal-case tracking-normal">Service</TH>
                     <TH scope="col" className="whitespace-nowrap normal-case tracking-normal">Status</TH>
@@ -849,10 +916,10 @@ export function ProjectPage() {
                     <TH scope="col" className="whitespace-nowrap text-right normal-case tracking-normal">Memory</TH>
                   </TR>
                 </THead>
-                <TBody>
+                <TBody className="block divide-y divide-border md:table-row-group">
                   {(psQuery.data?.services ?? []).length === 0 && !psQuery.isPending ? (
-                    <TR>
-                      <TD colSpan={7} className="py-6 text-muted-foreground">
+                    <TR className="block md:table-row">
+                      <TD colSpan={7} className="block py-6 text-muted-foreground md:table-cell">
                         No services yet.
                       </TD>
                     </TR>
@@ -867,17 +934,28 @@ export function ProjectPage() {
                     )
                     const variant = composeServiceStatusVariant(svc.state, svc.health)
                     return (
-                      <TR key={svc.container || serviceName || index}>
-                        <TD className="whitespace-nowrap font-mono">{serviceName}</TD>
-                        <TD className="whitespace-nowrap">
+                      <TR
+                        key={svc.container || serviceName || index}
+                        className="flex flex-col gap-2 px-4 py-3.5 md:table-row md:p-0"
+                      >
+                        <TD className="flex items-center justify-between gap-2 p-0 font-mono md:table-cell md:whitespace-nowrap md:px-4 md:py-3">
+                          <span className="text-xs font-sans text-muted-foreground md:hidden">Service</span>
+                          <span className="font-semibold text-foreground md:font-normal">{serviceName}</span>
+                        </TD>
+                        <TD className="flex items-center justify-between gap-2 p-0 md:table-cell md:whitespace-nowrap md:px-4 md:py-3">
+                          <span className="text-xs text-muted-foreground md:hidden">Status</span>
                           <StatusBadge variant={variant} label={svc.state || variant} />
                         </TD>
-                        <TD>
-                          <ServiceImageCell image={svc.image} />
+                        <TD className="flex items-start justify-between gap-3 p-0 md:table-cell md:px-4 md:py-3">
+                          <span className="shrink-0 text-xs text-muted-foreground md:hidden">Image</span>
+                          <div className="min-w-0 overflow-hidden text-right md:text-left">
+                            <ServiceImageCell image={svc.image} />
+                          </div>
                         </TD>
-                        <TD className="font-mono text-sm text-muted-foreground">
+                        <TD className="flex items-start justify-between gap-2 p-0 font-mono text-sm text-muted-foreground md:table-cell md:px-4 md:py-3">
+                          <span className="shrink-0 font-sans text-xs md:hidden">Ports</span>
                           {(svc.ports ?? []).length > 0 ? (
-                            <span className="flex flex-col gap-0.5">
+                            <span className="flex flex-col items-end gap-0.5 md:items-start">
                               {svc.ports!.map((port) => (
                                 <span key={port} className="whitespace-nowrap">
                                   {port}
@@ -888,14 +966,19 @@ export function ProjectPage() {
                             '—'
                           )}
                         </TD>
-                        <TD className="whitespace-nowrap text-muted-foreground">
-                          {svc.started_at ? formatStartedAt(svc.started_at) : '—'}
+                        <TD className="flex items-center justify-between gap-2 p-0 text-muted-foreground md:table-cell md:whitespace-nowrap md:px-4 md:py-3">
+                          <span className="text-xs md:hidden">Started</span>
+                          <span className="text-xs md:text-sm">
+                            {svc.started_at ? formatStartedAt(svc.started_at) : '—'}
+                          </span>
                         </TD>
-                        <TD className="whitespace-nowrap text-right font-mono tabular-nums">
-                          {metrics ? `${metrics.cpu_percent.toFixed(1)}%` : '—'}
+                        <TD className="flex items-center justify-between gap-2 p-0 font-mono tabular-nums md:table-cell md:whitespace-nowrap md:px-4 md:py-3 md:text-right">
+                          <span className="font-sans text-xs text-muted-foreground md:hidden">CPU</span>
+                          <span>{metrics ? `${metrics.cpu_percent.toFixed(1)}%` : '—'}</span>
                         </TD>
-                        <TD className="whitespace-nowrap text-right font-mono tabular-nums">
-                          {metrics ? formatBytes(metrics.mem_used) : '—'}
+                        <TD className="flex items-center justify-between gap-2 p-0 font-mono tabular-nums md:table-cell md:whitespace-nowrap md:px-4 md:py-3 md:text-right">
+                          <span className="font-sans text-xs text-muted-foreground md:hidden">Memory</span>
+                          <span>{metrics ? formatBytes(metrics.mem_used) : '—'}</span>
                         </TD>
                       </TR>
                     )
@@ -907,20 +990,46 @@ export function ProjectPage() {
           {publicUrls.length > 0 ? (
             <section className="space-y-3">
               <h2 className="text-xl font-semibold tracking-tight">URLs</h2>
-              <ul className="space-y-1 text-base">
-                {publicUrls.map((url) => (
-                  <li key={url}>
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-mono text-accent hover:underline"
+              <Card className="overflow-hidden p-0">
+                <ul className="divide-y divide-border">
+                  {publicUrls.map((url) => (
+                    <li
+                      key={url}
+                      className="flex items-center justify-between gap-3 px-4 py-3 text-sm sm:text-base"
                     >
-                      {url}
-                    </a>
-                  </li>
-                ))}
-              </ul>
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-w-0 items-center gap-2 font-mono text-accent hover:underline"
+                      >
+                        <ArrowSquareOut weight="regular" aria-hidden className="size-4 shrink-0" />
+                        <span className="truncate">{url}</span>
+                      </a>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Copy ${url}`}
+                        onClick={() => copyPublicUrl(url)}
+                        className="shrink-0"
+                      >
+                        {copiedUrl === url ? (
+                          <>
+                            <Check weight="bold" aria-hidden className="size-3.5 text-success" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy weight="regular" aria-hidden className="size-3.5" />
+                            Copy
+                          </>
+                        )}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
             </section>
           ) : null}
         </div>
@@ -986,6 +1095,44 @@ export function ProjectPage() {
 
           {project.deploy_mode === 'image' && imageServicesConfigured ? (
             <div className="space-y-4">
+              {sharedCommits.length > 0 ? (
+                <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                      <GitCommit weight="regular" aria-hidden className="size-4 text-accent" />
+                      Sync services to commit
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Select one build to update all {(tagsQuery.data?.services ?? []).length} services together.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 sm:w-72">
+                    <Select
+                      aria-label="Sync services to commit"
+                      className="w-full font-mono text-sm"
+                      value={activeSharedCommitKey}
+                      onChange={(event) => {
+                        const chosen = sharedCommits.find((c) => c.key === event.target.value)
+                        if (chosen) {
+                          setSelectedTags((prev) => ({ ...prev, ...chosen.tagsByEnvVar }))
+                        }
+                      }}
+                    >
+                      {!activeSharedCommitKey ? (
+                        <option value="">Custom per-service selection</option>
+                      ) : null}
+                      {sharedCommits.map((commit) => (
+                        <option key={commit.key} value={commit.key}>
+                          {commit.label}
+                          {commit.pushedAt
+                            ? ` · ${formatPushedAtRelative(commit.pushedAt, syncClock)}`
+                            : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                </Card>
+              ) : null}
               <div className="grid gap-4 sm:grid-cols-2">
                 {(tagsQuery.data?.services ?? []).map((svc) => {
                   const options = normalizeRegistryTags(svc.tags)
@@ -1391,6 +1538,21 @@ export function ProjectPage() {
           }
           setApplyPrompt(null)
           setApplyDeployError(null)
+        }}
+      />
+      <ConfirmDialog
+        open={restartConfirmOpen}
+        title={`Restart ${project.display_name}?`}
+        description="This restarts all running compose containers for this project without pulling new images."
+        confirmLabel="Restart"
+        cancelLabel="Cancel"
+        tone="default"
+        busy={restartMutation.isPending}
+        error={restartError}
+        onConfirm={() => restartMutation.mutate()}
+        onCancel={() => {
+          setRestartConfirmOpen(false)
+          setRestartError(null)
         }}
       />
     </div>

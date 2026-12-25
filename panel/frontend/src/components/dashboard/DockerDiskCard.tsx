@@ -112,18 +112,18 @@ export function DockerDiskCard({
                 return (
                   <li
                     key={label}
-                    className="flex flex-col justify-center rounded-xl bg-muted/50 px-4 py-3"
+                    className="min-w-0 flex flex-col justify-center rounded-xl bg-muted/50 px-3 py-3 sm:px-4"
                   >
-                    <span className="text-sm text-muted-foreground">{label}</span>
-                    <span className="mt-1 font-mono text-xl font-semibold tabular-nums whitespace-nowrap">
+                    <span className="truncate text-xs text-muted-foreground sm:text-sm">{label}</span>
+                    <span className="mt-1 truncate font-mono text-base font-semibold tabular-nums sm:text-xl">
                       {formatBytes(data.size_bytes)}
-                      <span className="ml-1 text-base font-medium text-muted-foreground">
+                      <span className="ml-1 text-xs font-medium text-muted-foreground sm:text-base">
                         ({data.count})
                       </span>
                     </span>
                     <span
                       className={cn(
-                        'mt-1 font-mono text-sm tabular-nums whitespace-nowrap',
+                        'mt-1 truncate font-mono text-xs tabular-nums sm:text-sm',
                         reclaimable ? 'font-medium text-warning' : 'text-muted-foreground',
                       )}
                     >

@@ -6,12 +6,16 @@
   --color-foreground: #18181b;
   --color-primary: #ffffff;
   --color-secondary: #f4f4f5;
-  --color-border: rgba(24, 24, 27, 0.06);
-  --color-border-strong: rgba(24, 24, 27, 0.12);
+  --color-border: rgba(24, 24, 27, 0.08);
+  --color-border-strong: rgba(24, 24, 27, 0.15);
   --color-accent: #4338ca;
   --color-accent-hover: #3730a3;
   --color-accent-foreground: #ffffff;
   --color-accent-soft: #eef2ff;
+  --color-success: #047857;
+  --color-success-soft: #ecfdf5;
+  --color-success-border: rgba(16, 185, 129, 0.28);
+  --color-neutral-badge-text: #52525b;
   --color-destructive: #b91c1c;
   --color-destructive-soft: #fef2f2;
   --color-warning: #b45309;
@@ -19,10 +23,42 @@
   --color-info: #3730a3;
   --color-info-soft: #eef2ff;
   --color-ring: #818cf8;
+  --color-scrollbar-thumb: #c4c2be;
   --radius-control: 12px;
   --radius-card: 16px;
   --shadow-popover: 0 1px 2px rgba(24, 24, 27, 0.04), 0 8px 24px rgba(24, 24, 27, 0.06);
-  --font-size-base: 17px;
+  --shadow-card: 0 1px 2px rgba(24, 24, 27, 0.04), 0 6px 20px rgba(24, 24, 27, 0.05);
+  --font-size-base: 16px;
+}
+
+:root[data-theme='dark'] {
+  --color-background: #0d0f14;
+  --color-card: #151821;
+  --color-muted: #1e2330;
+  --color-muted-foreground: #a1a1aa;
+  --color-foreground: #f4f4f5;
+  --color-primary: #151821;
+  --color-secondary: #1e2330;
+  --color-border: rgba(255, 255, 255, 0.08);
+  --color-border-strong: rgba(255, 255, 255, 0.16);
+  --color-accent: #818cf8;
+  --color-accent-hover: #6366f1;
+  --color-accent-foreground: #0b0d14;
+  --color-accent-soft: rgba(99, 102, 241, 0.16);
+  --color-success: #34d399;
+  --color-success-soft: rgba(16, 185, 129, 0.14);
+  --color-success-border: rgba(52, 211, 153, 0.28);
+  --color-neutral-badge-text: #d4d4d8;
+  --color-destructive: #f87171;
+  --color-destructive-soft: rgba(239, 68, 68, 0.15);
+  --color-warning: #fbbf24;
+  --color-warning-soft: rgba(245, 158, 11, 0.15);
+  --color-info: #a5b4fc;
+  --color-info-soft: rgba(99, 102, 241, 0.16);
+  --color-ring: #818cf8;
+  --color-scrollbar-thumb: #343b4d;
+  --shadow-popover: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px rgba(0, 0, 0, 0.28);
 }
 
 @media (prefers-reduced-motion: reduce) {

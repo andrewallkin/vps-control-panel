@@ -4,14 +4,16 @@ import { cn } from '../../lib/cn'
 
 export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   invalid?: boolean
+  mono?: boolean
 }
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
-  { className, invalid, children, ...props },
+  { className, invalid, mono, children, ...props },
   ref,
 ) {
+  const isMono = mono || (typeof className === 'string' && /\bfont-mono\b/.test(className))
   return (
-    <div className="relative">
+    <div className={cn('relative w-full', className)}>
       <select
         ref={ref}
         className={cn(
@@ -19,7 +21,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
           invalid || props['aria-invalid']
             ? 'border-destructive'
             : 'border-border-strong focus:border-accent',
-          className,
+          isMono && 'font-mono',
         )}
         {...props}
       >

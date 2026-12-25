@@ -1,6 +1,7 @@
-import { ArrowsClockwise, Globe, Plus, Trash } from '@phosphor-icons/react'
+import { ArrowsClockwise, ArrowSquareOut, Globe, Plus, Trash } from '@phosphor-icons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
+import { Link, useInRouterContext } from 'react-router-dom'
 import { AddDomainDialog } from '../components/domains/AddDomainDialog'
 import { CertStatusBadge } from '../components/domains/CertStatusBadge'
 import { RemoveDomainDialog } from '../components/domains/RemoveDomainDialog'
@@ -71,6 +72,7 @@ function zoneHostnames(row: { name: string; hostnames?: DomainHostname[] }): Dom
 
 export function DomainsPage() {
   const { toast } = useToast()
+  const inRouter = useInRouterContext()
   const queryClient = useQueryClient()
   const nowMs = useTickingNow(60_000)
   const [addOpen, setAddOpen] = useState(false)
@@ -185,7 +187,7 @@ export function DomainsPage() {
         }
       />
 
-      {!zonesQuery.data?.configured ? (
+      {!zonesQuery.isPending && !zonesQuery.isError && zonesQuery.data?.configured === false ? (
         <Alert tone="warning">
           Cloudflare is not configured. Add an API token in Settings before registering domains.
         </Alert>
@@ -301,8 +303,8 @@ export function DomainsPage() {
                   </div>
                 </dl>
                 <TableContainer contained={false}>
-                  <Table className="min-w-[32rem]">
-                    <THead>
+                  <Table className="block md:table">
+                    <THead className="hidden md:table-header-group">
                       <TR className="border-b border-border bg-muted/40 hover:bg-muted/40">
                         <TH scope="col" className="min-w-0 px-3 font-medium normal-case tracking-normal">
                           Name
@@ -315,16 +317,54 @@ export function DomainsPage() {
                         </TH>
                       </TR>
                     </THead>
-                    <TBody className="divide-y divide-border">
-                      {names.map((entry) => (
-                        <TR key={entry.fqdn} className="hover:bg-transparent">
-                          <TD className="min-w-0 px-3 font-mono text-sm break-all">{entry.fqdn}</TD>
-                          <TD className="whitespace-nowrap px-3">
-                            {hostnameType(row.name, entry.fqdn)}
-                          </TD>
-                          <TD className="min-w-0 px-3 text-muted-foreground">{hostnameUse(entry)}</TD>
-                        </TR>
-                      ))}
+                    <TBody className="block divide-y divide-border md:table-row-group">
+                      {names.map((entry) => {
+                        const useLabel = hostnameUse(entry)
+                        return (
+                          <TR
+                            key={entry.fqdn}
+                            className="flex flex-col gap-1.5 px-4 py-3 hover:bg-transparent md:table-row md:p-0"
+                          >
+                            <TD className="min-w-0 p-0 font-mono text-sm md:table-cell md:px-3 md:py-3">
+                              <a
+                                href={`https://${entry.fqdn}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex max-w-full items-center gap-1.5 text-foreground hover:text-accent hover:underline"
+                              >
+                                <span className="break-all">{entry.fqdn}</span>
+                                <ArrowSquareOut weight="regular" aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                              </a>
+                            </TD>
+                            <TD className="flex items-center justify-between gap-2 p-0 text-xs text-muted-foreground md:table-cell md:whitespace-nowrap md:px-3 md:py-3 md:text-sm md:text-foreground">
+                              <span aria-hidden="true" className="md:hidden">Type</span>
+                              <span>{hostnameType(row.name, entry.fqdn)}</span>
+                            </TD>
+                            <TD className="flex items-center justify-between gap-2 p-0 text-xs text-muted-foreground md:table-cell md:min-w-0 md:px-3 md:py-3 md:text-sm">
+                              <span aria-hidden="true" className="md:hidden">Use</span>
+                              {entry.project_slug ? (
+                                inRouter ? (
+                                  <Link
+                                    to={`/projects/${encodeURIComponent(entry.project_slug)}`}
+                                    className="font-medium text-accent hover:underline"
+                                  >
+                                    {useLabel}
+                                  </Link>
+                                ) : (
+                                  <a
+                                    href={`/projects/${encodeURIComponent(entry.project_slug)}`}
+                                    className="font-medium text-accent hover:underline"
+                                  >
+                                    {useLabel}
+                                  </a>
+                                )
+                              ) : (
+                                <span>{useLabel}</span>
+                              )}
+                            </TD>
+                          </TR>
+                        )
+                      })}
                     </TBody>
                   </Table>
                 </TableContainer>

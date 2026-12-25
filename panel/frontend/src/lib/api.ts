@@ -111,6 +111,14 @@ export async function loginRequest(payload: {
   return data
 }
 
+export async function logoutRequest(): Promise<void> {
+  try {
+    await apiFetch('/api/auth/logout', { method: 'POST' })
+  } finally {
+    setCachedCsrfToken(null)
+  }
+}
+
 export async function stepUpRequest(code: string): Promise<{ stepped_up_until: string | null }> {
   return apiJson('/api/auth/step-up', {
     method: 'POST',

@@ -1,4 +1,5 @@
-import { useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
 import { ContainersTable } from '../components/dashboard/ContainersTable'
 import { DockerDiskCard } from '../components/dashboard/DockerDiskCard'
 import { KpiStatRow } from '../components/dashboard/KpiStatRow'
@@ -15,7 +16,9 @@ import {
   useDashboardSummaryQuery,
   useDockerDfQuery,
   useMetricsHistoryQuery,
+  type MetricsHistoryHours,
 } from '../hooks/useDashboardQueries'
+import { cn } from '../lib/cn'
 import {
   chartTableRows,
   cpuHistoryChart,
@@ -25,13 +28,35 @@ import {
 } from '../lib/chartData'
 import { diskMountLabel } from '../lib/diskLabel'
 import { formatBytes, formatPercent } from '../lib/format'
+import { fetchProjects } from '../lib/projectsApi'
+
+const TIMEFRAME_OPTIONS: { hours: MetricsHistoryHours; label: string }[] = [
+  { hours: 1, label: '1h' },
+  { hours: 6, label: '6h' },
+  { hours: 24, label: '24h' },
+  { hours: 168, label: '7d' },
+]
 
 export function DashboardPage() {
+  const [historyHours, setHistoryHours] = useState<MetricsHistoryHours>(24)
   const currentQuery = useCurrentMetricsQuery()
-  const historyQuery = useMetricsHistoryQuery()
+  const historyQuery = useMetricsHistoryQuery(historyHours)
   const containersQuery = useContainerMetricsQuery()
   const dockerDfQuery = useDockerDfQuery()
   const summaryQuery = useDashboardSummaryQuery()
+  const projectsQuery = useQuery({
+    queryKey: ['projects'],
+    queryFn: fetchProjects,
+    refetchIntervalInBackground: false,
+  })
+
+  const projectSlugs = useMemo(
+    () =>
+      projectsQuery.data
+        ? new Set(projectsQuery.data.map((project) => project.slug))
+        : undefined,
+    [projectsQuery.data],
+  )
 
   const current = currentQuery.data
   const historyPoints = historyQuery.data
@@ -59,10 +84,34 @@ export function DashboardPage() {
       : Number.NaN
 
   return (
-    <div className="flex w-full flex-col gap-8">
+    <div className="flex w-full flex-col gap-6 sm:gap-8">
       <PageHeader
         title="Dashboard"
         description="Live host metrics, Docker disk usage, and container resource consumption."
+        actions={
+          <div
+            role="group"
+            aria-label="Metrics history range"
+            className="inline-flex items-center gap-0.5 rounded-xl border border-border bg-card p-1 shadow-xs"
+          >
+            {TIMEFRAME_OPTIONS.map((option) => (
+              <button
+                key={option.hours}
+                type="button"
+                aria-pressed={historyHours === option.hours}
+                onClick={() => setHistoryHours(option.hours)}
+                className={cn(
+                  'min-h-8 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer sm:text-sm',
+                  historyHours === option.hours
+                    ? 'bg-accent text-accent-foreground'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        }
       />
 
       <KpiStatRow current={current} loading={currentQuery.isPending} />
@@ -73,7 +122,7 @@ export function DashboardPage() {
       />
       <WarningsList warnings={summaryQuery.data?.warnings ?? []} />
 
-      <div className="grid items-stretch gap-6 lg:grid-cols-2">
+      <div className="grid items-stretch gap-5 lg:grid-cols-2 lg:gap-6">
         <MetricCard
           title="CPU"
           dataUpdatedAt={currentQuery.dataUpdatedAt}
@@ -208,6 +257,7 @@ export function DashboardPage() {
         containers={containersQuery.data}
         dataUpdatedAt={containersQuery.dataUpdatedAt}
         isLoading={containersQuery.isLoading}
+        projectSlugs={projectSlugs}
       />
 
       {(currentQuery.isError ||

@@ -1,9 +1,9 @@
-import { Plus } from '@phosphor-icons/react'
+import { MagnifyingGlass, Plus, X } from '@phosphor-icons/react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ProjectListRow } from '../components/projects/ProjectListRow'
-import { buttonClasses, Card, EmptyState, PageHeader, Spinner } from '../components/ui'
+import { buttonClasses, Card, EmptyState, Input, PageHeader, Spinner } from '../components/ui'
 import {
   fetchProjectDeploys,
   fetchProjects,
@@ -14,7 +14,12 @@ function listIncludesLastDeploy(project: ProjectSummary): boolean {
   return Object.prototype.hasOwnProperty.call(project, 'last_deploy')
 }
 
+type StatusFilter = 'all' | 'running' | 'attention'
+
 export function ProjectsListPage() {
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+
   const projectsQuery = useQuery({
     queryKey: ['projects'],
     queryFn: fetchProjects,
@@ -54,6 +59,39 @@ export function ProjectsListPage() {
         : null,
     }
   })
+
+  const filteredProjects = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return projectsWithDeploys.filter((project) => {
+      if (statusFilter === 'running' && project.runtime_status !== 'running') {
+        return false
+      }
+      if (
+        statusFilter === 'attention' &&
+        project.creation_state.status === 'ready' &&
+        project.runtime_status === 'running'
+      ) {
+        return false
+      }
+      if (!q) return true
+      return (
+        project.display_name.toLowerCase().includes(q) ||
+        project.slug.toLowerCase().includes(q) ||
+        project.branch.toLowerCase().includes(q) ||
+        (project.primary_url ?? '').toLowerCase().includes(q)
+      )
+    })
+  }, [projectsWithDeploys, search, statusFilter])
+
+  const attentionCount = useMemo(
+    () =>
+      projectsWithDeploys.filter(
+        (p) => p.creation_state.status !== 'ready' || p.runtime_status !== 'running',
+      ).length,
+    [projectsWithDeploys],
+  )
+  const runningCount = projectsWithDeploys.length - attentionCount
+
   const [nowMs] = useState(() => Date.now())
 
   return (
@@ -98,13 +136,76 @@ export function ProjectsListPage() {
       ) : null}
 
       {projects.length > 0 ? (
-        <ul className="grid w-full gap-4 sm:grid-cols-1 lg:grid-cols-2">
-          {projectsWithDeploys.map((project) => (
-            <li key={project.slug}>
-              <ProjectListRow project={project} nowMs={nowMs} />
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full sm:max-w-xs">
+              <MagnifyingGlass
+                weight="regular"
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                type="search"
+                aria-label="Filter projects"
+                placeholder="Filter projects…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="h-9 pl-9 pr-8 text-sm"
+              />
+              {search ? (
+                <button
+                  type="button"
+                  aria-label="Clear project filter"
+                  onClick={() => setSearch('')}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
+                >
+                  <X weight="regular" className="size-3.5" />
+                </button>
+              ) : null}
+            </div>
+            {attentionCount > 0 ? (
+              <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1">
+                {(
+                  [
+                    { id: 'all', label: `All (${projectsWithDeploys.length})` },
+                    { id: 'running', label: `Running (${runningCount})` },
+                    { id: 'attention', label: `Attention (${attentionCount})` },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.id as StatusFilter)}
+                    className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                      statusFilter === tab.id
+                        ? 'bg-accent text-accent-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {filteredProjects.length === 0 ? (
+            <Card>
+              <EmptyState
+                title="No matching projects"
+                description="Try clearing the search query or status filter."
+              />
+            </Card>
+          ) : (
+            <ul className="grid w-full gap-4 sm:grid-cols-1 lg:grid-cols-2">
+              {filteredProjects.map((project) => (
+                <li key={project.slug}>
+                  <ProjectListRow project={project} nowMs={nowMs} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       ) : null}
     </div>
   )

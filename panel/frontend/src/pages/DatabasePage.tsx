@@ -647,8 +647,8 @@ export function DatabasePage() {
             ) : null}
           </div>
           <TableContainer>
-            <Table className="min-w-[720px]">
-              <THead>
+            <Table className="block md:table">
+              <THead className="hidden md:table-header-group">
                 <TR className="border-b border-border bg-muted/40 hover:bg-muted/40">
                   <TH scope="col" className="font-medium normal-case tracking-normal">
                     Name
@@ -667,12 +667,12 @@ export function DatabasePage() {
                   </TH>
                 </TR>
               </THead>
-              <TBody className="divide-y divide-border">
+              <TBody className="block divide-y divide-border md:table-row-group">
                 {databasesQuery.isPending ? (
                   <TableSkeletonRows columns={5} rows={4} />
                 ) : rows.length === 0 ? (
-                  <TR className="hover:bg-transparent">
-                    <TD colSpan={5}>
+                  <TR className="block hover:bg-transparent md:table-row">
+                    <TD colSpan={5} className="block md:table-cell">
                       <EmptyState
                         icon={<Database weight="regular" className="size-8" aria-hidden />}
                         title="No databases yet."
@@ -681,11 +681,24 @@ export function DatabasePage() {
                   </TR>
                 ) : (
                   rows.map((row) => (
-                    <TR key={row.name}>
-                      <TD className="font-mono font-medium">{row.name}</TD>
-                      <TD className="font-mono text-muted-foreground">{row.owner}</TD>
-                      <TD className="text-right tabular-nums">{formatBytes(row.size_bytes)}</TD>
-                      <TD>
+                    <TR
+                      key={row.name}
+                      className="flex flex-col gap-2 px-4 py-3.5 md:table-row md:p-0"
+                    >
+                      <TD className="flex items-center justify-between gap-2 p-0 font-mono font-medium md:table-cell md:px-4 md:py-3">
+                        <span aria-hidden="true" className="font-sans text-xs font-normal text-muted-foreground md:hidden">Name</span>
+                        <span className="truncate">{row.name}</span>
+                      </TD>
+                      <TD className="flex items-center justify-between gap-2 p-0 font-mono text-muted-foreground md:table-cell md:px-4 md:py-3">
+                        <span aria-hidden="true" className="font-sans text-xs md:hidden">Owner</span>
+                        <span className="truncate">{row.owner}</span>
+                      </TD>
+                      <TD className="flex items-center justify-between gap-2 p-0 tabular-nums md:table-cell md:px-4 md:py-3 md:text-right">
+                        <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Size</span>
+                        <span>{formatBytes(row.size_bytes)}</span>
+                      </TD>
+                      <TD className="flex items-center justify-between gap-2 p-0 md:table-cell md:px-4 md:py-3">
+                        <span aria-hidden="true" className="text-xs text-muted-foreground md:hidden">Project</span>
                         {row.attached_slug ? (
                           <Link
                             to={`/projects/${encodeURIComponent(row.attached_slug)}`}
@@ -699,11 +712,12 @@ export function DatabasePage() {
                           </Badge>
                         )}
                       </TD>
-                      <TD>
+                      <TD className="p-0 pt-1 md:table-cell md:px-4 md:py-3">
                         <div className="flex flex-wrap items-center justify-end gap-2">
                           {!row.attached_slug ? (
                             <Button
                               variant="secondary"
+                              size="sm"
                               className="min-h-11"
                               onClick={() => {
                                 setAdoptTarget(row)
@@ -719,6 +733,7 @@ export function DatabasePage() {
                           {row.attached_slug ? (
                             <Button
                               variant="secondary"
+                              size="sm"
                               className="min-h-11"
                               disabled={rotateMutation.isPending}
                               onClick={() => rotateMutation.mutate(row.attached_slug!)}
@@ -728,6 +743,7 @@ export function DatabasePage() {
                           ) : null}
                           <Button
                             variant="danger"
+                            size="sm"
                             className="min-h-11"
                             onClick={() => {
                               setDropTarget(row)
@@ -759,8 +775,8 @@ export function DatabasePage() {
             The same copies are on that project&apos;s Database tab.
           </p>
           <TableContainer>
-            <Table className="min-w-[720px]">
-              <THead>
+            <Table className="block md:table">
+              <THead className="hidden md:table-header-group">
                 <TR className="border-b border-border bg-muted/40 hover:bg-muted/40">
                   <TH scope="col" className="font-medium normal-case tracking-normal">
                     Project
@@ -776,7 +792,7 @@ export function DatabasePage() {
                   </TH>
                 </TR>
               </THead>
-              <TBody className="divide-y divide-border">
+              <TBody className="block divide-y divide-border md:table-row-group">
                 {attachedSlugs.map((slug, index) => {
                   const dumpQuery = dumpQueries[index]
                   const sorted = sortDatabaseDumps(dumpQuery?.data ?? [])
@@ -787,8 +803,8 @@ export function DatabasePage() {
 
                   if (!isPending && sorted.length === 0) {
                     return (
-                      <TR key={slug}>
-                        <TD>
+                      <TR key={slug} className="flex items-center justify-between gap-2 px-4 py-3 md:table-row md:p-0">
+                        <TD className="p-0 md:table-cell md:px-4 md:py-3">
                           <Link
                             to={`/projects/${encodeURIComponent(slug)}`}
                             className="font-medium text-accent hover:underline"
@@ -796,7 +812,7 @@ export function DatabasePage() {
                             {projectLabel}
                           </Link>
                         </TD>
-                        <TD colSpan={3} className="text-muted-foreground">
+                        <TD colSpan={3} className="p-0 text-sm text-muted-foreground md:table-cell md:px-4 md:py-3">
                           None yet
                         </TD>
                       </TR>
@@ -805,8 +821,8 @@ export function DatabasePage() {
 
                   if (isPending || !newest) {
                     return (
-                      <TR key={slug}>
-                        <TD>
+                      <TR key={slug} className="flex items-center justify-between gap-2 px-4 py-3 md:table-row md:p-0">
+                        <TD className="p-0 md:table-cell md:px-4 md:py-3">
                           <Link
                             to={`/projects/${encodeURIComponent(slug)}`}
                             className="font-medium text-accent hover:underline"
@@ -814,7 +830,7 @@ export function DatabasePage() {
                             {projectLabel}
                           </Link>
                         </TD>
-                        <TD colSpan={3} className="text-muted-foreground">
+                        <TD colSpan={3} className="p-0 text-muted-foreground md:table-cell md:px-4 md:py-3">
                           …
                         </TD>
                       </TR>
@@ -822,8 +838,9 @@ export function DatabasePage() {
                   }
 
                   return (
-                    <TR key={slug}>
-                      <TD>
+                    <TR key={slug} className="flex flex-col gap-2 px-4 py-3.5 md:table-row md:p-0">
+                      <TD className="flex items-center justify-between gap-2 p-0 md:table-cell md:px-4 md:py-3">
+                        <span className="text-xs text-muted-foreground md:hidden">Project</span>
                         <Link
                           to={`/projects/${encodeURIComponent(slug)}`}
                           className="font-medium text-accent hover:underline"
@@ -831,9 +848,14 @@ export function DatabasePage() {
                           {projectLabel}
                         </Link>
                       </TD>
-                      <TD>
+                      <TD className="p-0 md:table-cell md:px-4 md:py-3">
                         <div className="space-y-1">
-                          <time dateTime={newest.created_at}>{formatDateTime(newest.created_at)}</time>
+                          <div className="flex items-center justify-between gap-2 md:block">
+                            <span className="text-xs text-muted-foreground md:hidden">Saved</span>
+                            <time dateTime={newest.created_at} className="text-sm">
+                              {formatDateTime(newest.created_at)}
+                            </time>
+                          </div>
                           {older.length > 0 ? (
                             <details className="text-sm">
                               <summary className="cursor-pointer text-muted-foreground">
@@ -864,8 +886,11 @@ export function DatabasePage() {
                           ) : null}
                         </div>
                       </TD>
-                      <TD className="tabular-nums">{formatBytes(newest.size_bytes)}</TD>
-                      <TD className="text-right">
+                      <TD className="flex items-center justify-between gap-2 p-0 tabular-nums md:table-cell md:px-4 md:py-3">
+                        <span className="text-xs text-muted-foreground md:hidden">Size</span>
+                        <span>{formatBytes(newest.size_bytes)}</span>
+                      </TD>
+                      <TD className="flex items-center justify-end p-0 md:table-cell md:px-4 md:py-3 md:text-right">
                         <a
                           href={databaseDumpDownloadUrl(slug, newest.name)}
                           className="font-medium text-accent hover:underline"

@@ -1,7 +1,15 @@
-import { CheckCircle, Trash } from '@phosphor-icons/react'
+import {
+  CheckCircle,
+  Desktop,
+  DeviceMobile,
+  DeviceTablet,
+  SignOut,
+  Trash,
+} from '@phosphor-icons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { OtpQrCode } from '../components/account/OtpQrCode'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { SelfUpdateCard } from '../components/SelfUpdateCard'
 import { StepUpDialog } from '../components/StepUpDialog'
 import {
@@ -14,13 +22,14 @@ import {
   Skeleton,
   useToast,
 } from '../components/ui'
-import { ApiError, isStepUpRequired } from '../lib/api'
+import { ApiError, isStepUpRequired, logoutRequest } from '../lib/api'
 import {
   changeAccountPassword,
   confirmAccountTotp,
   fetchAccountSessions,
   resetAccountTotp,
   revokeAccountSession,
+  type AccountSession,
 } from '../lib/accountApi'
 import {
   fetchCloudflareZones,
@@ -32,6 +41,7 @@ import { fetchAgentHealth, fetchPanelHealth } from '../lib/healthApi'
 import { authQueryKey } from '../lib/auth'
 import { formatDateTime } from '../lib/format'
 import { fetchRegistryStatus, setRegistryCredentials } from '../lib/registryApi'
+import { parseUserAgent } from '../lib/userAgent'
 
 type PendingAction =
   | { kind: 'cloudflare-token'; token: string }
@@ -39,6 +49,29 @@ type PendingAction =
   | { kind: 'registry'; body: { username: string; token: string } }
   | { kind: 'totp-reset' }
   | null
+
+type SettingsSection = 'all' | 'account' | 'integrations' | 'server'
+
+const VISIBLE_SESSIONS_DEFAULT = 5
+
+function sortSessions(rows: AccountSession[]): AccountSession[] {
+  return [...rows].sort((a, b) => {
+    if (a.current !== b.current) {
+      return a.current ? -1 : 1
+    }
+    return b.last_seen_at.localeCompare(a.last_seen_at)
+  })
+}
+
+function SessionDeviceIcon({ device }: { device: 'mobile' | 'tablet' | 'desktop' }) {
+  if (device === 'mobile') {
+    return <DeviceMobile weight="regular" aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+  }
+  if (device === 'tablet') {
+    return <DeviceTablet weight="regular" aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+  }
+  return <Desktop weight="regular" aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+}
 
 function ConfiguredRow({
   label,
@@ -66,6 +99,11 @@ function ConfiguredRow({
 export function SettingsPage() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
+  const [section, setSection] = useState<SettingsSection>('all')
+  const [showAllSessions, setShowAllSessions] = useState(false)
+  const [revokeOthersOpen, setRevokeOthersOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+
   const [tokenDraft, setTokenDraft] = useState('')
   const [replaceOpen, setReplaceOpen] = useState(false)
   const [stepUpOpen, setStepUpOpen] = useState(false)
@@ -128,6 +166,18 @@ export function SettingsPage() {
 
   const cloudflareConfigured = zonesQuery.data?.configured === true
   const registryConfigured = registryQuery.data?.configured === true
+
+  const sortedSessions = useMemo(
+    () => sortSessions(sessionsQuery.data ?? []),
+    [sessionsQuery.data],
+  )
+  const otherSessions = useMemo(
+    () => sortedSessions.filter((row) => !row.current),
+    [sortedSessions],
+  )
+  const visibleSessions = showAllSessions
+    ? sortedSessions
+    : sortedSessions.slice(0, VISIBLE_SESSIONS_DEFAULT)
 
   const runPending = async (action: PendingAction) => {
     if (!action) {
@@ -241,6 +291,7 @@ export function SettingsPage() {
         window.location.assign('/login')
         return
       }
+      toast({ title: 'Session revoked.' })
       await queryClient.invalidateQueries({ queryKey: ['account', 'sessions'] })
     },
     onError: () => {
@@ -248,482 +299,635 @@ export function SettingsPage() {
     },
   })
 
+  const revokeOthersMutation = useMutation({
+    mutationFn: async (ids: number[]) => {
+      await Promise.all(ids.map((id) => revokeAccountSession(id)))
+    },
+    onSuccess: async (_data, ids) => {
+      setRevokeOthersOpen(false)
+      toast({
+        title: `Revoked ${ids.length} other ${ids.length === 1 ? 'session' : 'sessions'}.`,
+        tone: 'success',
+      })
+      await queryClient.invalidateQueries({ queryKey: ['account', 'sessions'] })
+    },
+    onError: () => {
+      setRevokeOthersOpen(false)
+      setFormError('Could not revoke all other sessions.')
+    },
+  })
+
+  const handleSignOut = async () => {
+    setSigningOut(true)
+    try {
+      await logoutRequest()
+    } finally {
+      window.location.assign('/login')
+    }
+  }
+
   const acmeEmail = acmeOverride ?? settingsQuery.data?.acme_email ?? ''
   const publicIpv4 = ipv4Override ?? settingsQuery.data?.public_ipv4 ?? ''
 
   const passwordValid =
     currentPassword.length > 0 && newPassword.length >= 12 && passwordCode.trim().length > 0
 
+  const showAccount = section === 'all' || section === 'account'
+  const showIntegrations = section === 'all' || section === 'integrations'
+  const showServer = section === 'all' || section === 'server'
+
   return (
     <div className="flex w-full flex-col gap-6">
       <PageHeader
         title="Settings"
         description="Account security, integrations, and server configuration."
+        actions={
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            loading={signingOut}
+            leftIcon={<SignOut weight="regular" aria-hidden className="size-4" />}
+            onClick={() => void handleSignOut()}
+          >
+            Sign out
+          </Button>
+        }
       />
+
+      <div
+        role="tablist"
+        aria-label="Settings sections"
+        className="flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-border bg-card p-1 sm:self-start"
+      >
+        {(
+          [
+            { id: 'all', label: 'All' },
+            { id: 'account', label: 'Account & Sessions' },
+            { id: 'integrations', label: 'Integrations' },
+            { id: 'server', label: 'Server & Updates' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={section === tab.id}
+            onClick={() => setSection(tab.id)}
+            className={`shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+              section === tab.id
+                ? 'bg-accent text-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
       {formError ? (
         <p className="text-sm text-destructive" role="alert">
           {formError}
         </p>
       ) : null}
-      <Card aria-labelledby="account-settings-heading">
-        <CardBody className="space-y-4 sm:p-6">
-        <h2 id="account-settings-heading" className="text-xl font-semibold">
-          Account
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Password, two-factor authentication, and active sessions for this user.
-        </p>
 
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold">Password</h3>
-          {passwordError ? (
-            <p className="text-sm text-destructive" role="alert">
-              {passwordError}
-            </p>
-          ) : null}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label htmlFor="settings-current-password" className="block text-sm font-medium">
-                Current password
-              </label>
-              <Input
-                id="settings-current-password"
-                type="password"
-                autoComplete="current-password"
-                value={currentPassword}
-                className="mt-1"
-                onChange={(event) => setCurrentPassword(event.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="settings-new-password" className="block text-sm font-medium">
-                New password
-              </label>
-              <Input
-                id="settings-new-password"
-                type="password"
-                autoComplete="new-password"
-                value={newPassword}
-                className="mt-1"
-                onChange={(event) => setNewPassword(event.target.value)}
-              />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="settings-password-code" className="block text-sm font-medium">
-              Authenticator code
-            </label>
-            <Input
-              id="settings-password-code"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              value={passwordCode}
-              mono
-              className="mt-1 max-w-xs"
-              onChange={(event) => setPasswordCode(event.target.value)}
-            />
-          </div>
-          <Button loading={passwordMutation.isPending} disabled={!passwordValid} onClick={() => passwordMutation.mutate()}>
-            Change password
-          </Button>
-        </div>
-
-        <div className="space-y-3 border-t border-border pt-4">
-          <h3 className="text-sm font-semibold">Authenticator (TOTP)</h3>
-          {totpError ? (
-            <p className="text-sm text-destructive" role="alert">
-              {totpError}
-            </p>
-          ) : null}
-          {totpSuccess && !totpPending ? (
-            <p className="inline-flex items-center gap-2 text-sm text-accent" role="status">
-              <CheckCircle weight="regular" aria-hidden className="size-4" />
-              {totpSuccess}
-            </p>
-          ) : null}
-          {!totpPending ? (
+      {showAccount ? (
+        <Card aria-labelledby="account-settings-heading">
+          <CardBody className="space-y-4 sm:p-6">
+            <h2 id="account-settings-heading" className="text-xl font-semibold">
+              Account
+            </h2>
             <p className="text-sm text-muted-foreground">
-              Use the danger zone below to replace your authenticator device.
+              Password, two-factor authentication, and active sessions for this user.
             </p>
-          ) : (
+
             <div className="space-y-3">
-              {totpSuccess ? <p className="text-sm text-muted-foreground">{totpSuccess}</p> : null}
-              <p className="text-sm">
-                Secret:{' '}
-                <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-sm">
-                  {totpPending.secret}
-                </code>
-              </p>
-              <OtpQrCode uri={totpPending.otpauth_uri} />
+              <h3 className="text-sm font-semibold">Password</h3>
+              {passwordError ? (
+                <p className="text-sm text-destructive" role="alert">
+                  {passwordError}
+                </p>
+              ) : null}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label htmlFor="settings-current-password" className="block text-sm font-medium">
+                    Current password
+                  </label>
+                  <Input
+                    id="settings-current-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    className="mt-1"
+                    onChange={(event) => setCurrentPassword(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="settings-new-password" className="block text-sm font-medium">
+                    New password
+                  </label>
+                  <Input
+                    id="settings-new-password"
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPassword}
+                    className="mt-1"
+                    onChange={(event) => setNewPassword(event.target.value)}
+                  />
+                </div>
+              </div>
               <div className="space-y-1">
-                <label htmlFor="settings-totp-confirm" className="block text-sm font-medium">
-                  Confirmation code
+                <label htmlFor="settings-password-code" className="block text-sm font-medium">
+                  Authenticator code
                 </label>
                 <Input
-                  id="settings-totp-confirm"
+                  id="settings-password-code"
                   type="text"
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  value={totpConfirmCode}
+                  value={passwordCode}
                   mono
                   className="mt-1 max-w-xs"
-                  onChange={(event) => setTotpConfirmCode(event.target.value)}
+                  onChange={(event) => setPasswordCode(event.target.value)}
                 />
               </div>
               <Button
-                loading={totpConfirmMutation.isPending}
-                disabled={!totpConfirmCode.trim()}
-                onClick={() => totpConfirmMutation.mutate()}
+                loading={passwordMutation.isPending}
+                disabled={!passwordValid}
+                onClick={() => passwordMutation.mutate()}
               >
-                Confirm new authenticator
+                Change password
               </Button>
             </div>
-          )}
-        </div>
 
-        <div className="space-y-3 border-t border-border pt-4">
-          <h3 className="text-sm font-semibold">Sessions</h3>
-          {sessionsQuery.isError ? (
-            <p className="text-sm text-destructive" role="alert">
-              Could not load sessions.
-            </p>
-          ) : sessionsQuery.isPending ? (
-            <div className="space-y-2" aria-busy>
-              <Skeleton className="h-16 w-full" />
-              <Skeleton className="h-16 w-full" />
-              <span className="sr-only">Loading sessions…</span>
-            </div>
-          ) : (
-            <ul className="divide-y divide-border rounded-md border border-border">
-              {(sessionsQuery.data ?? []).length === 0 ? (
-                <li className="px-3 py-3 text-sm text-muted-foreground">No sessions yet.</li>
+            <div className="space-y-3 border-t border-border pt-4">
+              <h3 className="text-sm font-semibold">Authenticator (TOTP)</h3>
+              {totpError ? (
+                <p className="text-sm text-destructive" role="alert">
+                  {totpError}
+                </p>
               ) : null}
-              {(sessionsQuery.data ?? []).map((row) => (
-                <li
-                  key={row.id}
-                  className="flex flex-wrap items-start justify-between gap-3 px-3 py-3 text-sm"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <p className="font-medium">
-                      {row.ip ?? 'Unknown IP'}
-                      {row.current ? (
-                        <Badge tone="neutral" className="ml-2 font-normal">
-                          Current
-                        </Badge>
-                      ) : null}
-                    </p>
-                    <p className="truncate text-muted-foreground">{row.user_agent ?? '—'}</p>
-                    <p className="text-sm text-muted-foreground">
-                      Last seen {formatDateTime(row.last_seen_at)}
-                    </p>
+              {totpSuccess && !totpPending ? (
+                <p className="inline-flex items-center gap-2 text-sm text-accent" role="status">
+                  <CheckCircle weight="regular" aria-hidden className="size-4" />
+                  {totpSuccess}
+                </p>
+              ) : null}
+              {!totpPending ? (
+                <p className="text-sm text-muted-foreground">
+                  Use the danger zone below to replace your authenticator device.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {totpSuccess ? <p className="text-sm text-muted-foreground">{totpSuccess}</p> : null}
+                  <p className="text-sm">
+                    Secret:{' '}
+                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-sm">
+                      {totpPending.secret}
+                    </code>
+                  </p>
+                  <OtpQrCode uri={totpPending.otpauth_uri} />
+                  <div className="space-y-1">
+                    <label htmlFor="settings-totp-confirm" className="block text-sm font-medium">
+                      Confirmation code
+                    </label>
+                    <Input
+                      id="settings-totp-confirm"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      value={totpConfirmCode}
+                      mono
+                      className="mt-1 max-w-xs"
+                      onChange={(event) => setTotpConfirmCode(event.target.value)}
+                    />
                   </div>
                   <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={revokeSessionMutation.isPending}
-                    leftIcon={<Trash weight="regular" aria-hidden className="size-3.5" />}
-                    onClick={() => revokeSessionMutation.mutate(row.id)}
+                    loading={totpConfirmMutation.isPending}
+                    disabled={!totpConfirmCode.trim()}
+                    onClick={() => totpConfirmMutation.mutate()}
                   >
-                    Revoke
+                    Confirm new authenticator
                   </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        </CardBody>
-      </Card>
+                </div>
+              )}
+            </div>
 
-      <Card aria-labelledby="cf-settings-heading">
-        <CardBody className="space-y-3 sm:p-6">
-        <h2 id="cf-settings-heading" className="text-xl font-semibold">
-          Cloudflare API token
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Required for DNS, certificates, and WAF rules across your zones.
-        </p>
-        {cloudflareConfigured ? (
-          <ConfiguredRow
-            label="Configured"
-            detail="API token stored"
-            action={
-              !replaceOpen ? (
+            <div className="space-y-3 border-t border-border pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-semibold">Sessions</h3>
+                  {sortedSessions.length > 0 ? (
+                    <Badge tone="neutral">{sortedSessions.length}</Badge>
+                  ) : null}
+                </div>
+                {otherSessions.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    disabled={revokeOthersMutation.isPending || revokeSessionMutation.isPending}
+                    onClick={() => setRevokeOthersOpen(true)}
+                  >
+                    Revoke all other ({otherSessions.length})
+                  </Button>
+                ) : null}
+              </div>
+
+              {sessionsQuery.isError ? (
+                <p className="text-sm text-destructive" role="alert">
+                  Could not load sessions.
+                </p>
+              ) : sessionsQuery.isPending ? (
+                <div className="space-y-2" aria-busy>
+                  <Skeleton className="h-16 w-full" />
+                  <Skeleton className="h-16 w-full" />
+                  <span className="sr-only">Loading sessions…</span>
+                </div>
+              ) : (
+                <>
+                  <ul className="divide-y divide-border rounded-xl border border-border">
+                    {sortedSessions.length === 0 ? (
+                      <li className="px-3 py-3 text-sm text-muted-foreground">No sessions yet.</li>
+                    ) : null}
+                    {visibleSessions.map((row) => {
+                      const parsed = parseUserAgent(row.user_agent)
+                      return (
+                        <li
+                          key={row.id}
+                          className="flex flex-wrap items-start justify-between gap-3 px-3.5 py-3 text-sm"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <SessionDeviceIcon device={parsed.device} />
+                              <span className="font-medium text-foreground">{parsed.label}</span>
+                              {row.current ? (
+                                <Badge tone="success" dot>
+                                  Current
+                                </Badge>
+                              ) : null}
+                            </div>
+                            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground sm:text-sm">
+                              <span className="font-mono">{row.ip ?? 'Unknown IP'}</span>
+                              <span aria-hidden>·</span>
+                              <span>Last seen {formatDateTime(row.last_seen_at)}</span>
+                            </p>
+                            {row.user_agent ? (
+                              <p
+                                className="truncate font-mono text-xs text-muted-foreground/75"
+                                title={row.user_agent}
+                              >
+                                {row.user_agent}
+                              </p>
+                            ) : null}
+                          </div>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={revokeSessionMutation.isPending || revokeOthersMutation.isPending}
+                            leftIcon={<Trash weight="regular" aria-hidden className="size-3.5" />}
+                            onClick={() => revokeSessionMutation.mutate(row.id)}
+                          >
+                            Revoke
+                          </Button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  {sortedSessions.length > VISIBLE_SESSIONS_DEFAULT ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowAllSessions((v) => !v)}
+                    >
+                      {showAllSessions
+                        ? 'Show fewer sessions'
+                        : `Show all ${sortedSessions.length} sessions`}
+                    </Button>
+                  ) : null}
+                </>
+              )}
+            </div>
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {showIntegrations ? (
+        <div className="grid gap-6 xl:grid-cols-2">
+          <Card aria-labelledby="cf-settings-heading">
+            <CardBody className="space-y-3 sm:p-6">
+              <h2 id="cf-settings-heading" className="text-xl font-semibold">
+                Cloudflare API token
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Required for DNS, certificates, and WAF rules across your zones.
+              </p>
+              {cloudflareConfigured ? (
+                <ConfiguredRow
+                  label="Configured"
+                  detail="API token stored"
+                  action={
+                    !replaceOpen ? (
+                      <Button
+                        variant="secondary"
+                        className="shrink-0"
+                        onClick={() => {
+                          setReplaceOpen(true)
+                          setFormError(null)
+                        }}
+                      >
+                        Replace token
+                      </Button>
+                    ) : null
+                  }
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">Not configured</p>
+              )}
+              {!cloudflareConfigured && !replaceOpen ? (
                 <Button
                   variant="secondary"
-                  className="shrink-0"
                   onClick={() => {
                     setReplaceOpen(true)
                     setFormError(null)
                   }}
                 >
-                  Replace token
-                </Button>
-              ) : null
-            }
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">Not configured</p>
-        )}
-        {!cloudflareConfigured && !replaceOpen ? (
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setReplaceOpen(true)
-              setFormError(null)
-            }}
-          >
-            Add token
-          </Button>
-        ) : null}
-        {replaceOpen ? (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Required permissions: Zone:Read, DNS:Edit, and Zone WAF Edit for your zones. Zone
-              Settings:Read is optional (SSL mode warnings).
-            </p>
-            <label htmlFor="settings-cf-token" className="block text-sm font-medium">
-              API token
-            </label>
-            <Input
-              id="settings-cf-token"
-              type="password"
-              autoComplete="off"
-              value={tokenDraft}
-              className="mt-1"
-              onChange={(event) => setTokenDraft(event.target.value)}
-            />
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setReplaceOpen(false)
-                  setTokenDraft('')
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                loading={tokenMutation.isPending}
-                disabled={!tokenDraft.trim()}
-                onClick={() => {
-                  const token = tokenDraft.trim()
-                  if (cloudflareConfigured) {
-                    setPendingAction({ kind: 'cloudflare-token', token })
-                    setStepUpOpen(true)
-                    return
-                  }
-                  tokenMutation.mutate(token)
-                }}
-              >
-                Save token
-              </Button>
-            </div>
-          </div>
-        ) : null}
-        </CardBody>
-      </Card>
-
-      <Card aria-labelledby="registry-settings-heading">
-        <CardBody className="space-y-3 sm:p-6">
-        <h2 id="registry-settings-heading" className="text-xl font-semibold">
-          Docker Hub
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Registry credentials used when projects pull private images.
-        </p>
-        {registryConfigured ? (
-          <ConfiguredRow
-            label="Configured"
-            detail={
-              <span className="font-mono">{registryQuery.data?.username ?? 'Username unavailable'}</span>
-            }
-            action={
-              !registryFormOpen ? (
-                <Button
-                  variant="secondary"
-                  className="shrink-0"
-                  onClick={() => {
-                    setRegistryFormOpen(true)
-                    setRegistryError(null)
-                  }}
-                >
-                  Replace credentials
-                </Button>
-              ) : null
-            }
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">Not configured</p>
-        )}
-        {registryError ? (
-          <p className="text-sm text-destructive" role="alert">
-            {registryError}
-          </p>
-        ) : null}
-        {!registryConfigured || registryFormOpen ? (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <label htmlFor="settings-registry-username" className="block text-sm font-medium">
-                  Username
-                </label>
-                <Input
-                  id="settings-registry-username"
-                  type="text"
-                  autoComplete="username"
-                  value={registryUsername}
-                  className="mt-1"
-                  onChange={(event) => setRegistryUsername(event.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="settings-registry-token" className="block text-sm font-medium">
-                  Access token
-                </label>
-                <Input
-                  id="settings-registry-token"
-                  type="password"
-                  autoComplete="new-password"
-                  value={registryToken}
-                  className="mt-1"
-                  onChange={(event) => setRegistryToken(event.target.value)}
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {registryConfigured ? (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setRegistryFormOpen(false)
-                    setRegistryUsername('')
-                    setRegistryToken('')
-                  }}
-                >
-                  Cancel
+                  Add token
                 </Button>
               ) : null}
+              {replaceOpen ? (
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Required permissions: Zone:Read, DNS:Edit, and Zone WAF Edit for your zones. Zone
+                    Settings:Read is optional (SSL mode warnings).
+                  </p>
+                  <label htmlFor="settings-cf-token" className="block text-sm font-medium">
+                    API token
+                  </label>
+                  <Input
+                    id="settings-cf-token"
+                    type="password"
+                    autoComplete="off"
+                    value={tokenDraft}
+                    className="mt-1"
+                    onChange={(event) => setTokenDraft(event.target.value)}
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setReplaceOpen(false)
+                        setTokenDraft('')
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      loading={tokenMutation.isPending}
+                      disabled={!tokenDraft.trim()}
+                      onClick={() => {
+                        const token = tokenDraft.trim()
+                        if (cloudflareConfigured) {
+                          setPendingAction({ kind: 'cloudflare-token', token })
+                          setStepUpOpen(true)
+                          return
+                        }
+                        tokenMutation.mutate(token)
+                      }}
+                    >
+                      Save token
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </CardBody>
+          </Card>
+
+          <Card aria-labelledby="registry-settings-heading">
+            <CardBody className="space-y-3 sm:p-6">
+              <h2 id="registry-settings-heading" className="text-xl font-semibold">
+                Docker Hub
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Registry credentials used when projects pull private images.
+              </p>
+              {registryConfigured ? (
+                <ConfiguredRow
+                  label="Configured"
+                  detail={
+                    <span className="font-mono">
+                      {registryQuery.data?.username ?? 'Username unavailable'}
+                    </span>
+                  }
+                  action={
+                    !registryFormOpen ? (
+                      <Button
+                        variant="secondary"
+                        className="shrink-0"
+                        onClick={() => {
+                          setRegistryFormOpen(true)
+                          setRegistryError(null)
+                        }}
+                      >
+                        Replace credentials
+                      </Button>
+                    ) : null
+                  }
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">Not configured</p>
+              )}
+              {registryError ? (
+                <p className="text-sm text-destructive" role="alert">
+                  {registryError}
+                </p>
+              ) : null}
+              {!registryConfigured || registryFormOpen ? (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label htmlFor="settings-registry-username" className="block text-sm font-medium">
+                        Username
+                      </label>
+                      <Input
+                        id="settings-registry-username"
+                        type="text"
+                        autoComplete="username"
+                        value={registryUsername}
+                        className="mt-1"
+                        onChange={(event) => setRegistryUsername(event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="settings-registry-token" className="block text-sm font-medium">
+                        Access token
+                      </label>
+                      <Input
+                        id="settings-registry-token"
+                        type="password"
+                        autoComplete="new-password"
+                        value={registryToken}
+                        className="mt-1"
+                        onChange={(event) => setRegistryToken(event.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {registryConfigured ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setRegistryFormOpen(false)
+                          setRegistryUsername('')
+                          setRegistryToken('')
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    ) : null}
+                    <Button
+                      loading={registryMutation.isPending}
+                      disabled={!registryUsername.trim() || !registryToken.trim()}
+                      onClick={() => {
+                        const body = { username: registryUsername.trim(), token: registryToken.trim() }
+                        setPendingAction({ kind: 'registry', body })
+                        setStepUpOpen(true)
+                      }}
+                    >
+                      Save Docker Hub credentials
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+            </CardBody>
+          </Card>
+        </div>
+      ) : null}
+
+      {showServer ? (
+        <>
+          <div className="grid gap-6 xl:grid-cols-2">
+            <Card aria-labelledby="server-settings-heading">
+              <CardBody className="space-y-3 sm:p-6">
+                <h2 id="server-settings-heading" className="text-xl font-semibold">
+                  Server settings
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  Contact email for ACME and the public IPv4 published to DNS records.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label htmlFor="settings-acme-email" className="block text-sm font-medium">
+                      ACME email
+                    </label>
+                    <Input
+                      id="settings-acme-email"
+                      type="email"
+                      value={acmeEmail}
+                      disabled={settingsQuery.isPending}
+                      className="mt-1"
+                      onChange={(event) => setAcmeOverride(event.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="settings-public-ipv4" className="block text-sm font-medium">
+                      Server public IPv4
+                    </label>
+                    <Input
+                      id="settings-public-ipv4"
+                      type="text"
+                      inputMode="decimal"
+                      value={publicIpv4}
+                      disabled={settingsQuery.isPending}
+                      mono
+                      className="mt-1"
+                      onChange={(event) => setIpv4Override(event.target.value)}
+                    />
+                  </div>
+                </div>
+                <Button
+                  loading={settingsMutation.isPending}
+                  onClick={() =>
+                    settingsMutation.mutate({
+                      acme_email: acmeEmail.trim(),
+                      public_ipv4: publicIpv4.trim(),
+                    })
+                  }
+                >
+                  Save server settings
+                </Button>
+              </CardBody>
+            </Card>
+
+            <Card aria-labelledby="about-settings-heading">
+              <CardBody className="space-y-3 sm:p-6">
+                <h2 id="about-settings-heading" className="text-xl font-semibold">
+                  About
+                </h2>
+                <p className="text-sm text-muted-foreground">Versions running on this host.</p>
+                <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-muted-foreground">Panel version</dt>
+                    <dd className="font-mono">
+                      {panelHealthQuery.data?.version ??
+                        (panelHealthQuery.isError ? '—' : 'Loading…')}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Agent version</dt>
+                    <dd className="font-mono">
+                      {agentHealthQuery.data?.version ??
+                        (agentHealthQuery.isError ? '—' : 'Loading…')}
+                    </dd>
+                  </div>
+                </dl>
+              </CardBody>
+            </Card>
+          </div>
+
+          <SelfUpdateCard />
+        </>
+      ) : null}
+
+      {showAccount ? (
+        <Card aria-labelledby="danger-zone-heading" className="border-destructive/30">
+          <CardBody className="space-y-3 sm:p-6">
+            <h2 id="danger-zone-heading" className="text-xl font-semibold text-destructive">
+              Danger zone
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Replacing your authenticator or revoking sessions signs you out of other devices.
+            </p>
+            <div className="flex flex-wrap gap-2">
               <Button
-                loading={registryMutation.isPending}
-                disabled={!registryUsername.trim() || !registryToken.trim()}
+                variant="danger"
                 onClick={() => {
-                  const body = { username: registryUsername.trim(), token: registryToken.trim() }
-                  setPendingAction({ kind: 'registry', body })
+                  setTotpError(null)
+                  setTotpSuccess(null)
+                  setPendingAction({ kind: 'totp-reset' })
                   setStepUpOpen(true)
                 }}
               >
-                Save Docker Hub credentials
+                Reset authenticator
               </Button>
             </div>
-          </>
-        ) : null}
-        </CardBody>
-      </Card>
+          </CardBody>
+        </Card>
+      ) : null}
 
-      <Card aria-labelledby="server-settings-heading">
-        <CardBody className="space-y-3 sm:p-6">
-        <h2 id="server-settings-heading" className="text-xl font-semibold">
-          Server settings
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Contact email for ACME and the public IPv4 published to DNS records.
-        </p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <label htmlFor="settings-acme-email" className="block text-sm font-medium">
-              ACME email
-            </label>
-            <Input
-              id="settings-acme-email"
-              type="email"
-              value={acmeEmail}
-              disabled={settingsQuery.isPending}
-              className="mt-1"
-              onChange={(event) => setAcmeOverride(event.target.value)}
-            />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="settings-public-ipv4" className="block text-sm font-medium">
-              Server public IPv4
-            </label>
-            <Input
-              id="settings-public-ipv4"
-              type="text"
-              inputMode="decimal"
-              value={publicIpv4}
-              disabled={settingsQuery.isPending}
-              mono
-              className="mt-1"
-              onChange={(event) => setIpv4Override(event.target.value)}
-            />
-          </div>
-        </div>
-        <Button
-          loading={settingsMutation.isPending}
-          onClick={() =>
-            settingsMutation.mutate({
-              acme_email: acmeEmail.trim(),
-              public_ipv4: publicIpv4.trim(),
-            })
-          }
-        >
-          Save server settings
-        </Button>
-        </CardBody>
-      </Card>
-
-      <Card aria-labelledby="about-settings-heading">
-        <CardBody className="space-y-3 sm:p-6">
-        <h2 id="about-settings-heading" className="text-xl font-semibold">
-          About
-        </h2>
-        <p className="text-sm text-muted-foreground">Versions running on this host.</p>
-        <dl className="grid gap-2 text-sm sm:grid-cols-2">
-          <div>
-            <dt className="text-muted-foreground">Panel version</dt>
-            <dd className="font-mono">
-              {panelHealthQuery.data?.version ??
-                (panelHealthQuery.isError ? '—' : 'Loading…')}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Agent version</dt>
-            <dd className="font-mono">
-              {agentHealthQuery.data?.version ??
-                (agentHealthQuery.isError ? '—' : 'Loading…')}
-            </dd>
-          </div>
-        </dl>
-        </CardBody>
-      </Card>
-
-      <SelfUpdateCard />
-
-      <Card aria-labelledby="danger-zone-heading" className="border-destructive/30">
-        <CardBody className="space-y-3 sm:p-6">
-          <h2 id="danger-zone-heading" className="text-xl font-semibold text-destructive">
-            Danger zone
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Replacing your authenticator or revoking sessions signs you out of other devices.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="danger"
-              onClick={() => {
-                setTotpError(null)
-                setTotpSuccess(null)
-                setPendingAction({ kind: 'totp-reset' })
-                setStepUpOpen(true)
-              }}
-            >
-              Reset authenticator
-            </Button>
-          </div>
-        </CardBody>
-      </Card>
+      <ConfirmDialog
+        open={revokeOthersOpen}
+        title="Revoke all other sessions?"
+        description={`This will sign out ${otherSessions.length} other active ${
+          otherSessions.length === 1 ? 'session' : 'sessions'
+        }. Your current session will stay signed in.`}
+        confirmLabel="Revoke all other"
+        cancelLabel="Cancel"
+        busy={revokeOthersMutation.isPending}
+        onConfirm={() => revokeOthersMutation.mutate(otherSessions.map((row) => row.id))}
+        onCancel={() => setRevokeOthersOpen(false)}
+      />
 
       <StepUpDialog
         key={stepUpOpen ? 'step-up-open' : 'step-up-closed'}
