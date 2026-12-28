@@ -314,7 +314,7 @@ export function SelfUpdateCard() {
       <StepUpDialog
         key={stepUpOpen ? 'update-step-up-open' : 'update-step-up-closed'}
         open={stepUpOpen}
-        description="Enter the current 6-digit code from your authenticator app to start the update."
+        description="Verify with a passkey or authenticator code to start the update."
         busy={startMutation.isPending}
         onVerified={() => {
           setStepUpOpen(false)

@@ -90,7 +90,7 @@ export function ProjectDeleteSection({
       <StepUpDialog
         open={stepUpOpen}
         title="Confirm project deletion"
-        description="Enter your authenticator code to delete this project."
+        description="Verify with a passkey or authenticator code to delete this project."
         busy={busy}
         onVerified={performDelete}
         onCancel={() => setStepUpOpen(false)}

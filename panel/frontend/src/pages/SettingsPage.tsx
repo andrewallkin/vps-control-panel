@@ -3,12 +3,14 @@ import {
   Desktop,
   DeviceMobile,
   DeviceTablet,
+  Fingerprint,
   SignOut,
   Trash,
 } from '@phosphor-icons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState, type ReactNode } from 'react'
 import { OtpQrCode } from '../components/account/OtpQrCode'
+import { PasskeysSection } from '../components/account/PasskeysSection'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { SelfUpdateCard } from '../components/SelfUpdateCard'
 import { StepUpDialog } from '../components/StepUpDialog'
@@ -22,13 +24,24 @@ import {
   Skeleton,
   useToast,
 } from '../components/ui'
-import { ApiError, isStepUpRequired, logoutRequest } from '../lib/api'
+import {
+  ApiError,
+  fetchSecondFactors,
+  isStepUpRequired,
+  logoutRequest,
+} from '../lib/api'
 import {
   changeAccountPassword,
   confirmAccountTotp,
+  deleteAccountPasskey,
+  fetchAccountPasskeys,
   fetchAccountSessions,
+  registerAccountPasskey,
+  requestPasskeyRegistrationOptions,
+  requestPasswordChangeChallenge,
   resetAccountTotp,
   revokeAccountSession,
+  type AccountPasskey,
   type AccountSession,
 } from '../lib/accountApi'
 import {
@@ -42,12 +55,20 @@ import { authQueryKey } from '../lib/auth'
 import { formatDateTime } from '../lib/format'
 import { fetchRegistryStatus, setRegistryCredentials } from '../lib/registryApi'
 import { parseUserAgent } from '../lib/userAgent'
+import {
+  isWebAuthnSupported,
+  mapWebAuthnError,
+  startPasskeyAuthentication,
+  startPasskeyRegistration,
+} from '../lib/webauthn'
 
 type PendingAction =
   | { kind: 'cloudflare-token'; token: string }
   | { kind: 'server-settings'; payload: { public_ipv4?: string; acme_email?: string } }
   | { kind: 'registry'; body: { username: string; token: string } }
   | { kind: 'totp-reset' }
+  | { kind: 'passkey-register'; name: string }
+  | { kind: 'passkey-delete'; passkey: AccountPasskey }
   | null
 
 type SettingsSection = 'all' | 'account' | 'integrations' | 'server'
@@ -123,11 +144,16 @@ export function SettingsPage() {
   const [totpConfirmCode, setTotpConfirmCode] = useState('')
   const [totpError, setTotpError] = useState<string | null>(null)
   const [totpSuccess, setTotpSuccess] = useState<string | null>(null)
+  const [passkeyError, setPasskeyError] = useState<string | null>(null)
+  const [passkeyRegisterBusy, setPasskeyRegisterBusy] = useState(false)
+  const [passkeyDeleteBusyId, setPasskeyDeleteBusyId] = useState<number | null>(null)
 
   const [registryUsername, setRegistryUsername] = useState('')
   const [registryToken, setRegistryToken] = useState('')
   const [registryFormOpen, setRegistryFormOpen] = useState(false)
   const [registryError, setRegistryError] = useState<string | null>(null)
+  const webAuthnSupported = isWebAuthnSupported()
+
   const zonesQuery = useQuery({
     queryKey: ['cloudflare', 'zones'],
     queryFn: fetchCloudflareZones,
@@ -149,6 +175,19 @@ export function SettingsPage() {
   const sessionsQuery = useQuery({
     queryKey: ['account', 'sessions'],
     queryFn: fetchAccountSessions,
+    refetchIntervalInBackground: false,
+  })
+
+  const passkeysQuery = useQuery({
+    queryKey: ['account', 'passkeys'],
+    queryFn: fetchAccountPasskeys,
+    refetchIntervalInBackground: false,
+  })
+
+  const secondFactorsQuery = useQuery({
+    queryKey: ['auth', 'second-factors'],
+    queryFn: fetchSecondFactors,
+    enabled: webAuthnSupported,
     refetchIntervalInBackground: false,
   })
 
@@ -186,6 +225,7 @@ export function SettingsPage() {
     setFormError(null)
     setRegistryError(null)
     setTotpError(null)
+    setPasskeyError(null)
     try {
       if (action.kind === 'cloudflare-token') {
         await postCloudflareToken(action.token)
@@ -212,6 +252,36 @@ export function SettingsPage() {
         setTotpConfirmCode('')
         setTotpSuccess('Scan the QR code and confirm with a code from your authenticator.')
         toast({ title: 'Scan the new authenticator QR code.' })
+      } else if (action.kind === 'passkey-register') {
+        setPasskeyRegisterBusy(true)
+        try {
+          const { challenge_token, options } = await requestPasskeyRegistrationOptions()
+          const credential = await startPasskeyRegistration(options)
+          await registerAccountPasskey({
+            challenge_token,
+            credential,
+            name: action.name,
+          })
+          toast({ title: 'Passkey registered.' })
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['account', 'passkeys'] }),
+            queryClient.invalidateQueries({ queryKey: ['auth', 'second-factors'] }),
+          ])
+        } finally {
+          setPasskeyRegisterBusy(false)
+        }
+      } else if (action.kind === 'passkey-delete') {
+        setPasskeyDeleteBusyId(action.passkey.id)
+        try {
+          await deleteAccountPasskey(action.passkey.id)
+          toast({ title: 'Passkey removed.' })
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['account', 'passkeys'] }),
+            queryClient.invalidateQueries({ queryKey: ['auth', 'second-factors'] }),
+          ])
+        } finally {
+          setPasskeyDeleteBusyId(null)
+        }
       }
       await queryClient.invalidateQueries({ queryKey: authQueryKey })
     } catch (error) {
@@ -224,6 +294,19 @@ export function SettingsPage() {
         setRegistryError('Could not save Docker Hub credentials.')
       } else if (action.kind === 'totp-reset') {
         setTotpError('Could not start TOTP reset.')
+      } else if (action.kind === 'passkey-register') {
+        if (error instanceof ApiError) {
+          const detail = (error.body as { detail?: string } | null)?.detail
+          if (detail === 'credential_already_registered') {
+            setPasskeyError('This passkey is already registered on this account.')
+          } else {
+            setPasskeyError('Could not register passkey.')
+          }
+        } else {
+          setPasskeyError(mapWebAuthnError(error))
+        }
+      } else if (action.kind === 'passkey-delete') {
+        setPasskeyError('Could not remove passkey.')
       } else {
         setFormError('Could not save settings.')
       }
@@ -261,6 +344,37 @@ export function SettingsPage() {
     onError: (error) => {
       if (error instanceof ApiError && error.status === 401) {
         setPasswordError('Current password or authenticator code is incorrect.')
+        return
+      }
+      setPasswordError('Could not change password.')
+    },
+  })
+
+  const passwordPasskeyMutation = useMutation({
+    mutationFn: async () => {
+      const challenge = await requestPasswordChangeChallenge()
+      const credential = await startPasskeyAuthentication(challenge.options)
+      return changeAccountPassword({
+        current_password: currentPassword,
+        new_password: newPassword,
+        challenge_token: challenge.challenge_token,
+        credential,
+      })
+    },
+    onSuccess: () => {
+      toast({ title: 'Password updated.' })
+      setPasswordError(null)
+      setCurrentPassword('')
+      setNewPassword('')
+      setPasswordCode('')
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 401) {
+        setPasswordError('Current password or passkey verification failed.')
+        return
+      }
+      if (!(error instanceof ApiError)) {
+        setPasswordError(mapWebAuthnError(error))
         return
       }
       setPasswordError('Could not change password.')
@@ -329,8 +443,10 @@ export function SettingsPage() {
   const acmeEmail = acmeOverride ?? settingsQuery.data?.acme_email ?? ''
   const publicIpv4 = ipv4Override ?? settingsQuery.data?.public_ipv4 ?? ''
 
-  const passwordValid =
-    currentPassword.length > 0 && newPassword.length >= 12 && passwordCode.trim().length > 0
+  const passkeyAvailableForFactor =
+    webAuthnSupported && secondFactorsQuery.data?.passkey === true
+  const passwordPairValid = currentPassword.length > 0 && newPassword.length >= 12
+  const passwordValid = passwordPairValid && passwordCode.trim().length > 0
 
   const showAccount = section === 'all' || section === 'account'
   const showIntegrations = section === 'all' || section === 'integrations'
@@ -451,14 +567,43 @@ export function SettingsPage() {
                   onChange={(event) => setPasswordCode(event.target.value)}
                 />
               </div>
-              <Button
-                loading={passwordMutation.isPending}
-                disabled={!passwordValid}
-                onClick={() => passwordMutation.mutate()}
-              >
-                Change password
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  loading={passwordMutation.isPending}
+                  disabled={!passwordValid || passwordPasskeyMutation.isPending}
+                  onClick={() => passwordMutation.mutate()}
+                >
+                  Change password
+                </Button>
+                {passkeyAvailableForFactor ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    loading={passwordPasskeyMutation.isPending}
+                    disabled={!passwordPairValid || passwordMutation.isPending}
+                    leftIcon={<Fingerprint weight="regular" aria-hidden className="size-4" />}
+                    onClick={() => passwordPasskeyMutation.mutate()}
+                  >
+                    Change password with passkey
+                  </Button>
+                ) : null}
+              </div>
             </div>
+
+            <PasskeysSection
+              data={passkeysQuery.data}
+              isPending={passkeysQuery.isPending}
+              isError={passkeysQuery.isError}
+              registerBusy={passkeyRegisterBusy}
+              deleteBusyId={passkeyDeleteBusyId}
+              error={passkeyError}
+              onRegister={(name) => {
+                void runPending({ kind: 'passkey-register', name })
+              }}
+              onDelete={(passkey) => {
+                void runPending({ kind: 'passkey-delete', passkey })
+              }}
+            />
 
             <div className="space-y-3 border-t border-border pt-4">
               <h3 className="text-sm font-semibold">Authenticator (TOTP)</h3>
