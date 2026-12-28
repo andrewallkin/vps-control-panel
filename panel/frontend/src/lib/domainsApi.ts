@@ -105,7 +105,7 @@ export async function fetchPanelHostname(): Promise<{ panel_hostname: string | n
 export async function setPanelHostname(payload: {
   domain: string
   subdomain: string
-}): Promise<{ panel_hostname: string }> {
+}): Promise<{ panel_hostname: string; passkeys_invalidated?: number }> {
   return apiJson('/api/panel-hostname', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

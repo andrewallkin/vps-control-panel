@@ -19,6 +19,8 @@ def test_migration_creates_core_tables(client):
         "port_allocation",
         "deploy",
         "panel_event",
+        "webauthn_credential",
+        "webauthn_challenge",
     }.issubset(table_names)
 
 

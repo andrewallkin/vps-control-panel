@@ -26,6 +26,7 @@ export function PanelHostnameSetupStep({ onSaved, onContinue }: PanelHostnameSet
   const [savedHostname, setSavedHostname] = useState<string | null>(() =>
     getPanelHostnameContinuePending(),
   )
+  const [passkeysInvalidated, setPasskeysInvalidated] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
   const domainOptions = useMemo(
@@ -52,6 +53,7 @@ export function PanelHostnameSetupStep({ onSaved, onContinue }: PanelHostnameSet
     },
     onSuccess: async (result) => {
       setSavedHostname(result.panel_hostname)
+      setPasskeysInvalidated(result.passkeys_invalidated ?? 0)
       setPanelHostnameContinuePending(result.panel_hostname)
       setError(null)
       await queryClient.invalidateQueries({ queryKey: ['setup', 'state'] })
@@ -88,6 +90,14 @@ export function PanelHostnameSetupStep({ onSaved, onContinue }: PanelHostnameSet
             <p className="text-sm text-muted-foreground">
               Add Cloudflare Access on this hostname to restrict who can reach the panel.
             </p>
+            {passkeysInvalidated > 0 ? (
+              <Alert tone="warning">
+                {passkeysInvalidated} registered{' '}
+                {passkeysInvalidated === 1 ? 'passkey was' : 'passkeys were'} bound to the
+                previous hostname and will no longer work. Sign in with your authenticator app and
+                re-register your passkeys in Settings.
+              </Alert>
+            ) : null}
             <Button type="button" onClick={onContinue}>
               Continue
             </Button>

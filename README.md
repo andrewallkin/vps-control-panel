@@ -16,6 +16,7 @@ Self-hosted control panel for a single Ubuntu VPS: central Postgres with GCS bac
 - **Firewall** — UFW locked down to SSH, HTTP, and HTTPS; Docker publishes to `127.0.0.1` only
 - **Resource monitoring** — CPU, memory, disk, and swap at a glance
 - **Audited agent API** — every mutating route is audited; long-running work returns a job you can poll or stream
+- **Two-factor authentication** — TOTP authenticator plus optional WebAuthn passkeys (Face ID, Touch ID, security keys) for login, step-up, and password changes
 - **SSH hardening** — optional one-prompt hardening (disable root login and password auth) during install
 
 ## Quick start
@@ -62,6 +63,13 @@ browser ──ssh tunnel──▶ panel (API + UI, port 8080)
 - `install.sh` / `update.sh` — bootstrap and in-place upgrade.
 
 For moving an existing VPS workload onto a fresh panel install, see [docs/migration.md](docs/migration.md).
+
+## Authentication & recovery
+
+The panel protects login and sensitive operations (step-up) with password + a second factor:
+
+- **TOTP authenticator** — configured during `install.sh` and always available as the fallback and SSH break-glass recovery factor (`vpscp_panel.cli reset-totp`).
+- **Passkeys (WebAuthn)** — register one or more passkeys (Face ID, Touch ID, iCloud Keychain, or hardware security keys) from **Settings → Account → Passkeys** once the panel is served over HTTPS on its configured panel hostname. Passkey enrollment is browser-only and not available via the CLI. Changing the panel hostname invalidates existing passkeys (RP ID mismatch); sign in with your authenticator app and re-register them at the new hostname.
 
 ## How applications attach
 

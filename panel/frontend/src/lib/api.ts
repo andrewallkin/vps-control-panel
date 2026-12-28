@@ -21,7 +21,7 @@ export class ApiError extends Error {
 }
 
 function shouldRedirectOn401(path: string): boolean {
-  if (path === '/api/auth/login') {
+  if (path === '/api/auth/login' || path.startsWith('/api/auth/login/')) {
     return false
   }
   if (path === '/api/account/password') {
@@ -30,7 +30,7 @@ function shouldRedirectOn401(path: string): boolean {
   if (path === '/api/account/totp/confirm') {
     return false
   }
-  if (path === '/api/auth/step-up') {
+  if (path === '/api/auth/step-up' || path.startsWith('/api/auth/step-up/')) {
     return false
   }
   return true
@@ -91,6 +91,27 @@ export interface LoginResponse {
   csrf_token: string
 }
 
+export interface PasswordLoginResponse {
+  mfa_token: string
+  second_factor: 'passkey_or_totp' | 'totp'
+  options: Record<string, unknown> | null
+  rp_id_mismatch: boolean
+}
+
+export interface SecondFactorsResponse {
+  totp: boolean
+  passkey: boolean
+  passkey_count: number
+  rp_id: string | null
+  rp_id_mismatch: boolean
+  unavailable_reason: string | null
+}
+
+export interface WebAuthnChallengeResponse {
+  challenge_token: string
+  options: Record<string, unknown>
+}
+
 export async function fetchMe(): Promise<MeResponse> {
   const data = await apiJson<MeResponse>('/api/auth/me')
   setCachedCsrfToken(data.csrf_token)
@@ -111,6 +132,47 @@ export async function loginRequest(payload: {
   return data
 }
 
+export async function loginPasswordRequest(payload: {
+  username: string
+  password: string
+}): Promise<PasswordLoginResponse> {
+  return apiJson<PasswordLoginResponse>('/api/auth/login/password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function loginPasskeyRequest(payload: {
+  mfa_token: string
+  credential: Record<string, unknown>
+}): Promise<LoginResponse> {
+  const data = await apiJson<LoginResponse>('/api/auth/login/passkey', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  setCachedCsrfToken(data.csrf_token)
+  return data
+}
+
+export async function loginTotpRequest(payload: {
+  mfa_token: string
+  code: string
+}): Promise<LoginResponse> {
+  const data = await apiJson<LoginResponse>('/api/auth/login/totp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  setCachedCsrfToken(data.csrf_token)
+  return data
+}
+
+export async function fetchSecondFactors(): Promise<SecondFactorsResponse> {
+  return apiJson<SecondFactorsResponse>('/api/auth/second-factors')
+}
+
 export async function logoutRequest(): Promise<void> {
   try {
     await apiFetch('/api/auth/logout', { method: 'POST' })
@@ -124,6 +186,23 @@ export async function stepUpRequest(code: string): Promise<{ stepped_up_until: s
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code }),
+  })
+}
+
+export async function stepUpChallengeRequest(): Promise<WebAuthnChallengeResponse> {
+  return apiJson<WebAuthnChallengeResponse>('/api/auth/step-up/challenge', {
+    method: 'POST',
+  })
+}
+
+export async function stepUpPasskeyRequest(payload: {
+  challenge_token: string
+  credential: Record<string, unknown>
+}): Promise<{ stepped_up_until: string | null }> {
+  return apiJson('/api/auth/step-up/passkey', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
   })
 }
 

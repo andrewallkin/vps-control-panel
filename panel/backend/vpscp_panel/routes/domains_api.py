@@ -4,13 +4,13 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
 from vpscp_panel.agent_client import AgentClient, AgentError
 from vpscp_panel.auth import current_session, get_db, require_csrf
-from vpscp_panel.models import Domain, Project, ProjectHostname, Session
-from vpscp_panel.panel_events import panel_audited
+from vpscp_panel.models import Domain, Project, ProjectHostname, Session, WebAuthnCredential
+from vpscp_panel.panel_events import panel_audited, record_panel_event
 from vpscp_panel.project_creation import hostname_fqdn
 from vpscp_panel.routes.setup import require_setup_mutate
 from vpscp_panel.settings_store import get_setting, set_setting
@@ -344,12 +344,15 @@ async def get_panel_hostname(
 @router.post("/api/panel-hostname")
 async def set_panel_hostname(
     body: PanelHostnameBody,
+    request: Request,
     db: Annotated[DbSession, Depends(get_db)],
     agent: Annotated[AgentClient, Depends(_agent)],
     _session: Annotated[Session, Depends(require_csrf)],
-) -> dict[str, str]:
+) -> dict[str, Any]:
     if db.get(Domain, body.domain) is None:
         raise HTTPException(status_code=404, detail="domain not registered")
+    previous_raw = get_setting(db, "panel_hostname")
+    previous_hostname = previous_raw if isinstance(previous_raw, str) and previous_raw else None
     fqdn = _panel_fqdn(body.domain, body.subdomain)
     spec = {
         "site_id": "vpscp-panel",
@@ -370,4 +373,29 @@ async def set_panel_hostname(
     await agent.post("/v1/dns/records/upsert", json={"fqdn": fqdn})
     set_setting(db, "panel_hostname", fqdn)
     db.commit()
-    return {"panel_hostname": fqdn}
+
+    invalidated = (
+        db.scalar(
+            select(func.count())
+            .select_from(WebAuthnCredential)
+            .where(WebAuthnCredential.rp_id != fqdn)
+        )
+        or 0
+    )
+    if invalidated > 0 and previous_hostname != fqdn:
+        record_panel_event(
+            db,
+            "panel.hostname_passkey_invalidated",
+            {
+                "previous_hostname": previous_hostname,
+                "new_hostname": fqdn,
+                "invalidated_count": invalidated,
+            },
+            ok=True,
+            duration_ms=0,
+            ts=request.app.state.clock(),
+        )
+    result: dict[str, Any] = {"panel_hostname": fqdn}
+    if invalidated > 0:
+        result["passkeys_invalidated"] = invalidated
+    return result

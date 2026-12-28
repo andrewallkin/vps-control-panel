@@ -11,7 +11,7 @@ from sqlalchemy import delete, select
 import vpscp_panel.db as db_module
 from vpscp_panel.config import PanelSettings
 from vpscp_panel.db import init_db, run_migrations
-from vpscp_panel.models import AdminUser, Session
+from vpscp_panel.models import AdminUser, Session, WebAuthnChallenge, WebAuthnCredential
 from vpscp_panel.security import encrypt_secret, hash_password
 
 
@@ -64,6 +64,8 @@ def cmd_create_admin(args: argparse.Namespace) -> None:
             existing.password_hash = hash_password(password)
             existing.totp_secret_enc = encrypt_secret(settings, secret)
             existing.totp_last_step = None
+            db.execute(delete(WebAuthnChallenge))
+            db.execute(delete(WebAuthnCredential))
             db.execute(delete(Session))
             db.commit()
             _print_totp(args.username, secret)
@@ -132,21 +134,34 @@ def cmd_reset_password(_args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="vpscp_panel.cli")
+    parser = argparse.ArgumentParser(
+        prog="vpscp_panel.cli",
+        description=(
+            "Admin management CLI for vps-control-panel. "
+            "TOTP is the SSH break-glass recovery factor; passkeys are enrolled only "
+            "in a browser from Settings -> Account."
+        ),
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    create = sub.add_parser("create-admin")
+    create = sub.add_parser("create-admin", help="Create (or replace with --force) the admin user")
     create.add_argument("--username", required=True)
     create.add_argument("--force", action="store_true")
     create.set_defaults(func=cmd_create_admin)
 
-    has_admin = sub.add_parser("has-admin")
+    has_admin = sub.add_parser("has-admin", help="Exit 0 if an admin user exists, 1 otherwise")
     has_admin.set_defaults(func=cmd_has_admin)
 
-    reset_totp = sub.add_parser("reset-totp")
+    reset_totp = sub.add_parser(
+        "reset-totp",
+        help="Rotate the admin TOTP secret and clear lockouts (SSH break-glass recovery)",
+    )
     reset_totp.set_defaults(func=cmd_reset_totp)
 
-    reset_pw = sub.add_parser("reset-password")
+    reset_pw = sub.add_parser(
+        "reset-password",
+        help="Reset the admin password and clear lockouts",
+    )
     reset_pw.set_defaults(func=cmd_reset_password)
 
     args = parser.parse_args(argv)

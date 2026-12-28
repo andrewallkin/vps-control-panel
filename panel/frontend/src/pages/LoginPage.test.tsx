@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LoginPage } from './LoginPage'
+import { bufferToBase64url } from '../lib/webauthn'
 import { renderWithProviders } from '../test/renderWithProviders'
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -178,5 +179,166 @@ describe('LoginPage', () => {
     expect(
       screen.queryByText('Something went wrong. Try again.'),
     ).not.toBeInTheDocument()
+  })
+
+  describe('passkey two-phase login (secure context)', () => {
+    afterEach(() => {
+      Object.defineProperty(window, 'isSecureContext', {
+        configurable: true,
+        value: false,
+      })
+      Object.defineProperty(window, 'PublicKeyCredential', {
+        configurable: true,
+        value: undefined,
+      })
+      Object.defineProperty(navigator, 'credentials', {
+        configurable: true,
+        value: undefined,
+      })
+    })
+
+    function stubWebAuthn(getMock: ReturnType<typeof vi.fn>) {
+      Object.defineProperty(window, 'isSecureContext', {
+        configurable: true,
+        value: true,
+      })
+      Object.defineProperty(window, 'PublicKeyCredential', {
+        configurable: true,
+        value: function PublicKeyCredential() {},
+      })
+      Object.defineProperty(navigator, 'credentials', {
+        configurable: true,
+        value: { create: vi.fn(), get: getMock },
+      })
+    }
+
+    it('completes two-phase login with passkey assertion', async () => {
+      let signedIn = false
+      const rawId = new Uint8Array([1, 2, 3, 4]).buffer
+      const getMock = vi.fn().mockResolvedValue({
+        id: bufferToBase64url(rawId),
+        rawId,
+        type: 'public-key',
+        authenticatorAttachment: 'platform',
+        response: {
+          clientDataJSON: new Uint8Array([5]).buffer,
+          authenticatorData: new Uint8Array([6]).buffer,
+          signature: new Uint8Array([7]).buffer,
+          userHandle: null,
+        },
+      })
+      stubWebAuthn(getMock)
+
+      const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        if (url.includes('/api/auth/me')) {
+          if (signedIn) {
+            return Promise.resolve(
+              jsonResponse({
+                username: 'admin',
+                csrf_token: 'csrf-tok',
+                stepped_up_until: null,
+                setup_complete: true,
+              }),
+            )
+          }
+          return Promise.resolve(jsonResponse({ detail: 'unauthorized' }, 401))
+        }
+        if (url.includes('/api/auth/login/password') && init?.method === 'POST') {
+          return Promise.resolve(
+            jsonResponse({
+              mfa_token: 'mfa-1',
+              second_factor: 'passkey_or_totp',
+              options: {
+                challenge: bufferToBase64url(new Uint8Array([9, 10]).buffer),
+                rpId: 'panel.example.com',
+              },
+              rp_id_mismatch: false,
+            }),
+          )
+        }
+        if (url.includes('/api/auth/login/passkey') && init?.method === 'POST') {
+          signedIn = true
+          return Promise.resolve(jsonResponse({ username: 'admin', csrf_token: 'csrf-tok' }))
+        }
+        return Promise.resolve(jsonResponse({}))
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const user = userEvent.setup()
+      renderWithProviders(<LoginPage />, { routerProps: { initialEntries: ['/login'] } })
+
+      await waitFor(() => {
+        expect(screen.getByLabelText(/username/i)).toBeInTheDocument()
+      })
+      expect(screen.queryByLabelText(/authenticator code/i)).not.toBeInTheDocument()
+
+      await user.type(screen.getByLabelText(/username/i), 'admin')
+      await user.type(screen.getByLabelText(/password/i), 'valid-password-12')
+      await user.click(screen.getByRole('button', { name: /continue/i }))
+
+      const passkeyBtn = await screen.findByRole('button', { name: /use face id \/ passkey/i })
+      await user.click(passkeyBtn)
+
+      await waitFor(() => {
+        expect(getMock).toHaveBeenCalledTimes(1)
+        expect(
+          fetchMock.mock.calls.some(([url]) => String(url).includes('/api/auth/login/passkey')),
+        ).toBe(true)
+      })
+    })
+
+    it('falls back to TOTP when passkey is cancelled and shows rp_id_mismatch warning', async () => {
+      const getMock = vi
+        .fn()
+        .mockRejectedValue(new DOMException('cancelled', 'NotAllowedError'))
+      stubWebAuthn(getMock)
+
+      const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        if (url.includes('/api/auth/me')) {
+          return Promise.resolve(jsonResponse({ detail: 'unauthorized' }, 401))
+        }
+        if (url.includes('/api/auth/login/password') && init?.method === 'POST') {
+          return Promise.resolve(
+            jsonResponse({
+              mfa_token: 'mfa-2',
+              second_factor: 'passkey_or_totp',
+              options: {
+                challenge: bufferToBase64url(new Uint8Array([9, 10]).buffer),
+                rpId: 'panel.example.com',
+              },
+              rp_id_mismatch: true,
+            }),
+          )
+        }
+        if (url.includes('/api/auth/login/totp') && init?.method === 'POST') {
+          return Promise.resolve(jsonResponse({ username: 'admin', csrf_token: 'csrf-tok' }))
+        }
+        return Promise.resolve(jsonResponse({}))
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const user = userEvent.setup()
+      renderWithProviders(<LoginPage />, { routerProps: { initialEntries: ['/login'] } })
+
+      await user.type(await screen.findByLabelText(/username/i), 'admin')
+      await user.type(screen.getByLabelText(/password/i), 'valid-password-12')
+      await user.click(screen.getByRole('button', { name: /continue/i }))
+
+      expect(await screen.findByText(/previous panel hostname/i)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /use face id \/ passkey/i }))
+      expect(await screen.findByText(/cancelled or timed out/i)).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /use authenticator code instead/i }))
+      await user.type(screen.getByLabelText(/authenticator code/i), '654321')
+      await user.click(screen.getByRole('button', { name: /^sign in$/i }))
+
+      await waitFor(() => {
+        expect(
+          fetchMock.mock.calls.some(([url]) => String(url).includes('/api/auth/login/totp')),
+        ).toBe(true)
+      })
+    })
   })
 })
