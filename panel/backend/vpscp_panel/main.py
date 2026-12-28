@@ -152,10 +152,11 @@ def create_app(settings: PanelSettings | None = None, agent: AgentClient | None 
     async def serve_spa(full_path: str):
         file_path = _resolve_static_file(static_root, full_path)
         if file_path is not None:
-            return FileResponse(file_path)
+            headers = {"Cache-Control": "no-cache"} if file_path.name == "index.html" else None
+            return FileResponse(file_path, headers=headers)
         index_path = static_root / "index.html"
         if index_path.is_file():
-            return FileResponse(index_path)
+            return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
         raise HTTPException(status_code=404, detail="Not Found")
 
     return app

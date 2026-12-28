@@ -145,6 +145,114 @@ describe('SettingsPage', () => {
     expect(screen.getByLabelText('API token')).toBeInTheDocument()
   })
 
+  it('places Reset authenticator inside the Authenticator (TOTP) section with cancel and confirm flow', async () => {
+    const user = userEvent.setup()
+    let steppedUp = false
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        const method = (init?.method ?? 'GET').toUpperCase()
+        if (url.includes('/api/cloudflare/zones')) {
+          return Promise.resolve(jsonResponse({ configured: false, zones: [] }))
+        }
+        if (url.includes('/api/server-settings')) {
+          return Promise.resolve(jsonResponse({ acme_email: '', public_ipv4: '' }))
+        }
+        if (url.includes('/api/settings/registry')) {
+          return Promise.resolve(jsonResponse({ configured: false }))
+        }
+        if (url.includes('/api/account/sessions')) {
+          return Promise.resolve(jsonResponse([]))
+        }
+        if (url.includes('/api/account/passkeys')) {
+          return Promise.resolve(
+            jsonResponse({
+              passkeys: [],
+              rp_id: null,
+              can_register: false,
+              unavailable_reason: 'panel_hostname_not_configured',
+              has_rp_id_mismatch: false,
+            }),
+          )
+        }
+        if (url.includes('/api/health/agent')) {
+          return Promise.resolve(jsonResponse({ status: 'ok', version: '0.2.0-agent' }))
+        }
+        if (url.endsWith('/api/health') || url.includes('/api/health?')) {
+          return Promise.resolve(jsonResponse({ status: 'ok', version: '0.1.0-panel' }))
+        }
+        if (url.includes('/api/auth/me')) {
+          return Promise.resolve(
+            jsonResponse({
+              username: 'admin',
+              setup_complete: true,
+              csrf_token: 'csrf',
+              stepped_up_until: steppedUp ? '2025-06-15T12:05:00+00:00' : null,
+            }),
+          )
+        }
+        if (url.endsWith('/api/auth/step-up') && method === 'POST') {
+          steppedUp = true
+          return Promise.resolve(jsonResponse({ stepped_up_until: '2025-06-15T12:05:00+00:00' }))
+        }
+        if (url.endsWith('/api/account/totp/reset') && method === 'POST') {
+          return Promise.resolve(
+            jsonResponse({
+              secret: 'JBSWY3DPEHPK3PXP',
+              otpauth_uri: 'otpauth://totp/vpscp:admin?secret=JBSWY3DPEHPK3PXP&issuer=vpscp',
+            }),
+          )
+        }
+        if (url.endsWith('/api/account/totp/confirm') && method === 'POST') {
+          return Promise.resolve(jsonResponse({ ok: true }))
+        }
+        return Promise.resolve(jsonResponse({}))
+      }),
+    )
+
+    renderWithProviders(<SettingsPage />)
+
+    const accountHeading = await screen.findByRole('heading', { name: 'Account' })
+    const accountCard = accountHeading.closest('section, div')?.parentElement
+    expect(accountCard).not.toBeNull()
+    expect(screen.queryByRole('heading', { name: /danger zone/i })).not.toBeInTheDocument()
+
+    const resetBtn = within(accountCard as HTMLElement).getByRole('button', {
+      name: /reset authenticator/i,
+    })
+    await user.click(resetBtn)
+
+    const dialog = await screen.findByRole('dialog', { name: /confirm with authenticator/i })
+    await user.type(within(dialog).getByLabelText(/authenticator code/i), '123456')
+    await user.click(within(dialog).getByRole('button', { name: /^verify$/i }))
+
+    expect(await screen.findByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /reset authenticator/i }),
+    ).not.toBeInTheDocument()
+
+    // Cancel clears pending state and restores Reset authenticator button
+    await user.click(screen.getByRole('button', { name: /^cancel$/i }))
+    expect(screen.queryByText('JBSWY3DPEHPK3PXP')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /reset authenticator/i })).toBeInTheDocument()
+
+    // Re-trigger and confirm
+    await user.click(screen.getByRole('button', { name: /reset authenticator/i }))
+    const dialog2 = await screen.findByRole('dialog', { name: /confirm with authenticator/i })
+    await user.type(within(dialog2).getByLabelText(/authenticator code/i), '123456')
+    await user.click(within(dialog2).getByRole('button', { name: /^verify$/i }))
+
+    await user.type(await screen.findByLabelText(/confirmation code/i), '654321')
+    await user.click(screen.getByRole('button', { name: /confirm new authenticator/i }))
+
+    expect(
+      await within(accountCard as HTMLElement).findByRole('status'),
+    ).toHaveTextContent('Authenticator updated.')
+    expect(screen.getByRole('button', { name: /reset authenticator/i })).toBeInTheDocument()
+  })
+
   describe('passkey management', () => {
     afterEach(() => {
       Object.defineProperty(window, 'isSecureContext', {

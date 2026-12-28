@@ -370,3 +370,128 @@ async def test_require_step_up_rejects_expired_window(frozen_time):
         await require_step_up(request, session)
     assert exc_info.value.status_code == 403
     assert exc_info.value.detail == "step_up_required"
+
+
+def test_session_records_x_real_ip(client, admin_user, frozen_time):
+    code = totp_code(admin_user["totp_secret"], frozen_time)
+    response = client.post(
+        "/api/auth/login",
+        json={
+            "username": admin_user["username"],
+            "password": admin_user["password"],
+            "code": code,
+        },
+        headers={"X-Real-IP": "203.0.113.42"},
+    )
+    assert response.status_code == 200, response.text
+
+    sessions = client.get("/api/account/sessions")
+    assert sessions.status_code == 200
+    rows = sessions.json()
+    assert len(rows) == 1
+    assert rows[0]["ip"] == "203.0.113.42"
+    assert rows[0]["current"] is True
+
+
+def test_list_sessions_purges_expired_sessions(panel_settings, admin_user, frozen_time):
+    from vpscp_panel.models import Session
+
+    app = create_app(settings=panel_settings)
+    t0 = frozen_time
+
+    def clock():
+        return app.state._test_now
+
+    app.state.clock = clock
+    app.state._test_now = t0
+
+    with TestClient(app) as test_client:
+        login(test_client, admin_user, t0)
+
+        with db_module.SessionLocal() as db:
+            admin = db.scalar(select(AdminUser).where(AdminUser.username == "admin"))
+            # Idle-expired (> 2 hours since last_seen_at)
+            db.add(
+                Session(
+                    token_hash="idle-expired-hash",
+                    admin_id=admin.id,
+                    csrf_token="csrf-idle",
+                    created_at=t0 - timedelta(hours=3),
+                    last_seen_at=t0 - timedelta(hours=2, minutes=1),
+                    stepped_up_at=None,
+                    user_agent="OldBrowser/1.0",
+                    ip="198.51.100.10",
+                )
+            )
+            # Absolute-expired (> 12 hours since created_at, even if recently seen)
+            db.add(
+                Session(
+                    token_hash="abs-expired-hash",
+                    admin_id=admin.id,
+                    csrf_token="csrf-abs",
+                    created_at=t0 - timedelta(hours=12, minutes=1),
+                    last_seen_at=t0 - timedelta(minutes=5),
+                    stepped_up_at=None,
+                    user_agent="OldBrowser/2.0",
+                    ip="198.51.100.11",
+                )
+            )
+            # Still active (within idle and absolute timeouts)
+            db.add(
+                Session(
+                    token_hash="active-other-hash",
+                    admin_id=admin.id,
+                    csrf_token="csrf-active",
+                    created_at=t0 - timedelta(hours=1),
+                    last_seen_at=t0 - timedelta(minutes=30),
+                    stepped_up_at=None,
+                    user_agent="ActivePhone/1.0",
+                    ip="198.51.100.12",
+                )
+            )
+            db.commit()
+
+        response = test_client.get("/api/account/sessions")
+        assert response.status_code == 200
+        rows = response.json()
+        assert len(rows) == 2
+        ips = {row["ip"] for row in rows}
+        assert "198.51.100.12" in ips
+        assert "198.51.100.10" not in ips
+        assert "198.51.100.11" not in ips
+
+        with db_module.SessionLocal() as db:
+            remaining = db.scalars(select(Session)).all()
+            assert len(remaining) == 2
+
+
+def test_login_purges_expired_sessions(panel_settings, admin_user, frozen_time):
+    from vpscp_panel.models import Session
+
+    app = create_app(settings=panel_settings)
+    t0 = frozen_time
+    app.state.clock = lambda: t0
+
+    with TestClient(app) as test_client:
+        with db_module.SessionLocal() as db:
+            admin = db.scalar(select(AdminUser).where(AdminUser.username == "admin"))
+            db.add(
+                Session(
+                    token_hash="stale-login-hash",
+                    admin_id=admin.id,
+                    csrf_token="csrf-stale",
+                    created_at=t0 - timedelta(days=3),
+                    last_seen_at=t0 - timedelta(days=3),
+                    stepped_up_at=None,
+                    user_agent="Stale/1.0",
+                    ip="198.51.100.99",
+                )
+            )
+            db.commit()
+
+        login(test_client, admin_user, t0)
+
+        with db_module.SessionLocal() as db:
+            remaining = db.scalars(select(Session)).all()
+            assert len(remaining) == 1
+            assert remaining[0].token_hash != "stale-login-hash"

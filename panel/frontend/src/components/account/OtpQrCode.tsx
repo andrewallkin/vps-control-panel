@@ -9,7 +9,7 @@ export function OtpQrCode({ uri }: { uri: string }) {
     if (!canvas || !uri) {
       return
     }
-    void QRCode.toCanvas(canvas, uri, { margin: 1, width: 180 })
+    void QRCode.toCanvas(canvas, uri, { margin: 1, width: 180 }).catch(() => undefined)
   }, [uri])
 
   return <canvas ref={canvasRef} aria-label="QR code for setting up your authenticator app" role="img" />

@@ -12,6 +12,7 @@ from vpscp_panel.auth import (
     _settings,
     current_session,
     get_db,
+    purge_expired_sessions,
     require_csrf,
     require_step_up,
 )
@@ -343,6 +344,7 @@ def list_sessions(
     db: Annotated[DbSession, Depends(get_db)],
     session: Annotated[Session, Depends(current_session)],
 ) -> list[dict]:
+    purge_expired_sessions(db, _now(request), admin_id=session.admin_id)
     rows = db.scalars(
         select(Session).where(Session.admin_id == session.admin_id).order_by(Session.id)
     ).all()

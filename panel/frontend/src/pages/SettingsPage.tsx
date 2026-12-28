@@ -386,6 +386,7 @@ export function SettingsPage() {
     onSuccess: async () => {
       toast({ title: 'Authenticator updated.' })
       setTotpError(null)
+      setTotpSuccess('Authenticator updated.')
       setTotpPending(null)
       setTotpConfirmCode('')
       await queryClient.invalidateQueries({ queryKey: authQueryKey })
@@ -606,7 +607,24 @@ export function SettingsPage() {
             />
 
             <div className="space-y-3 border-t border-border pt-4">
-              <h3 className="text-sm font-semibold">Authenticator (TOTP)</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">Authenticator (TOTP)</h3>
+                {!totpPending ? (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    onClick={() => {
+                      setTotpError(null)
+                      setTotpSuccess(null)
+                      setPendingAction({ kind: 'totp-reset' })
+                      setStepUpOpen(true)
+                    }}
+                  >
+                    Reset authenticator
+                  </Button>
+                ) : null}
+              </div>
               {totpError ? (
                 <p className="text-sm text-destructive" role="alert">
                   {totpError}
@@ -620,7 +638,7 @@ export function SettingsPage() {
               ) : null}
               {!totpPending ? (
                 <p className="text-sm text-muted-foreground">
-                  Use the danger zone below to replace your authenticator device.
+                  Replace your authenticator app by scanning a new QR code.
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -647,13 +665,28 @@ export function SettingsPage() {
                       onChange={(event) => setTotpConfirmCode(event.target.value)}
                     />
                   </div>
-                  <Button
-                    loading={totpConfirmMutation.isPending}
-                    disabled={!totpConfirmCode.trim()}
-                    onClick={() => totpConfirmMutation.mutate()}
-                  >
-                    Confirm new authenticator
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={totpConfirmMutation.isPending}
+                      onClick={() => {
+                        setTotpPending(null)
+                        setTotpConfirmCode('')
+                        setTotpError(null)
+                        setTotpSuccess(null)
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      loading={totpConfirmMutation.isPending}
+                      disabled={!totpConfirmCode.trim()}
+                      onClick={() => totpConfirmMutation.mutate()}
+                    >
+                      Confirm new authenticator
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1033,32 +1066,6 @@ export function SettingsPage() {
 
           <SelfUpdateCard />
         </>
-      ) : null}
-
-      {showAccount ? (
-        <Card aria-labelledby="danger-zone-heading" className="border-destructive/30">
-          <CardBody className="space-y-3 sm:p-6">
-            <h2 id="danger-zone-heading" className="text-xl font-semibold text-destructive">
-              Danger zone
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Replacing your authenticator or revoking sessions signs you out of other devices.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="danger"
-                onClick={() => {
-                  setTotpError(null)
-                  setTotpSuccess(null)
-                  setPendingAction({ kind: 'totp-reset' })
-                  setStepUpOpen(true)
-                }}
-              >
-                Reset authenticator
-              </Button>
-            </div>
-          </CardBody>
-        </Card>
       ) : null}
 
       <ConfirmDialog

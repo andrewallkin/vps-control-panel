@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
 import vpscp_panel.db as db_module
+from vpscp_panel.client_ip import client_ip
 from vpscp_panel.config import PanelSettings
 from vpscp_panel.models import AdminUser, Session
 from vpscp_panel.panel_events import record_panel_event
@@ -181,9 +182,30 @@ def _clear_lockout_state(admin: AdminUser, db: DbSession) -> None:
 
 
 def _session_expired(session: Session, now: datetime) -> bool:
-    if now - _as_utc(session.last_seen_at) > IDLE_TIMEOUT:
+    now_utc = _as_utc(now)
+    if now_utc - _as_utc(session.last_seen_at) > IDLE_TIMEOUT:
         return True
-    return now - _as_utc(session.created_at) > ABSOLUTE_TIMEOUT
+    return now_utc - _as_utc(session.created_at) > ABSOLUTE_TIMEOUT
+
+
+def purge_expired_sessions(
+    db: DbSession,
+    now: datetime,
+    *,
+    admin_id: int | None = None,
+) -> int:
+    stmt = select(Session)
+    if admin_id is not None:
+        stmt = stmt.where(Session.admin_id == admin_id)
+    rows = db.scalars(stmt).all()
+    removed = 0
+    for row in rows:
+        if _session_expired(row, now):
+            db.delete(row)
+            removed += 1
+    if removed:
+        db.commit()
+    return removed
 
 
 async def current_session(
@@ -233,11 +255,11 @@ def _create_session(
     request: Request,
     now: datetime,
 ) -> tuple[str, Session]:
+    purge_expired_sessions(db, now, admin_id=admin.id)
     raw_token = new_token()
     csrf = new_token()
     user_agent = request.headers.get("user-agent") or ""
-    client = request.client
-    ip = client.host if client is not None else ""
+    ip = client_ip(request)
     row = Session(
         token_hash=token_hash(raw_token),
         admin_id=admin.id,
