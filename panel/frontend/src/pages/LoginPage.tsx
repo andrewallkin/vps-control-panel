@@ -279,7 +279,7 @@ export function LoginPage() {
                 : mfaPhase === null
                   ? 'Enter your username and password to continue'
                   : mfaPhase.mode === 'passkey'
-                    ? 'Verify with your passkey to finish signing in'
+                    ? 'Verify your passkey'
                     : 'Enter the 6-digit code from your authenticator app'}
             </p>
           </div>
@@ -416,7 +416,7 @@ export function LoginPage() {
                 leftIcon={<Fingerprint weight="regular" aria-hidden className="size-4" />}
                 onClick={triggerPasskeyAssertion}
               >
-                {passkeyMutation.isPending ? 'Waiting for passkey…' : 'Use Face ID / passkey'}
+                {passkeyMutation.isPending ? 'Waiting for passkey…' : 'Passkey'}
               </Button>
 
               <div className="flex flex-col gap-2">
@@ -431,7 +431,7 @@ export function LoginPage() {
                     setMfaPhase({ ...mfaPhase, mode: 'totp' })
                   }}
                 >
-                  Use authenticator code instead
+                  Authenticator code
                 </Button>
                 <Button
                   type="button"
@@ -504,7 +504,7 @@ export function LoginPage() {
                       setMfaPhase({ ...mfaPhase, mode: 'passkey' })
                     }}
                   >
-                    Use Face ID / passkey instead
+                    Passkey
                   </Button>
                 ) : null}
                 <Button

@@ -277,7 +277,7 @@ describe('LoginPage', () => {
       await user.type(screen.getByLabelText(/password/i), 'valid-password-12')
       await user.click(screen.getByRole('button', { name: /continue/i }))
 
-      const passkeyBtn = await screen.findByRole('button', { name: /use face id \/ passkey/i })
+      const passkeyBtn = await screen.findByRole('button', { name: /^passkey$/i })
       await user.click(passkeyBtn)
 
       await waitFor(() => {
@@ -327,10 +327,10 @@ describe('LoginPage', () => {
       await user.click(screen.getByRole('button', { name: /continue/i }))
 
       expect(await screen.findByText(/previous panel hostname/i)).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: /use face id \/ passkey/i }))
+      await user.click(screen.getByRole('button', { name: /^passkey$/i }))
       expect(await screen.findByText(/cancelled or timed out/i)).toBeInTheDocument()
 
-      await user.click(screen.getByRole('button', { name: /use authenticator code instead/i }))
+      await user.click(screen.getByRole('button', { name: /^authenticator code$/i }))
       await user.type(screen.getByLabelText(/authenticator code/i), '654321')
       await user.click(screen.getByRole('button', { name: /^sign in$/i }))
 
