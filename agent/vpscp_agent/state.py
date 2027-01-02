@@ -66,6 +66,10 @@ MIGRATIONS: list[str] = [
         log TEXT NOT NULL DEFAULT ''
     );
     """,
+    """
+    ALTER TABLE metric_sample ADD COLUMN cpu_count INTEGER;
+    ALTER TABLE metric_sample ADD COLUMN uptime_seconds INTEGER;
+    """,
 ]
 
 

@@ -72,6 +72,52 @@ def test_prune_deletes_old_samples(db):
     assert len(metrics.history(db, since=now - timedelta(days=30))) == 1
 
 
+def test_latest_sample_returns_none_on_empty_db(db):
+    assert metrics.latest_sample(db) is None
+
+
+def test_latest_sample_returns_newest_row(db):
+    now = datetime.now(UTC).replace(microsecond=0)
+    metrics.store_sample(db, _sample(now - timedelta(hours=1), cpu=1))
+    metrics.store_sample(db, _sample(now, cpu=2))
+
+    sample = metrics.latest_sample(db)
+
+    assert sample is not None
+    assert sample.cpu_percent == 2
+    assert sample.cpu_count == 2
+    assert sample.uptime_seconds == 1_000
+    assert sample.mem_used == 5_000
+    assert sample.mem_percent == round(5_000 / 8_000 * 100, 1)
+    assert [disk.path for disk in sample.disks] == ["/"]
+
+
+def test_latest_sample_respects_max_age(db):
+    now = datetime.now(UTC).replace(microsecond=0)
+    metrics.store_sample(db, _sample(now - timedelta(hours=3)))
+
+    assert metrics.latest_sample(db, max_age_seconds=3600) is None
+    assert metrics.latest_sample(db, max_age_seconds=4 * 3600) is not None
+
+
+def test_metrics_current_endpoint_serves_stored_sample(client, settings, monkeypatch):
+    db = StateDB(settings.state_db_path)
+    metrics.store_sample(db, _sample(datetime.now(UTC).replace(microsecond=0), cpu=7))
+
+    def fail_collect(*_args, **_kwargs):
+        raise AssertionError("on-demand collect should not run for a fresh stored sample")
+
+    monkeypatch.setattr(metrics, "collect_host", fail_collect)
+
+    response = client.get("/v1/metrics/current")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["cpu_percent"] == 7
+    assert body["cpu_count"] == 2
+    assert body["uptime_seconds"] == 1_000
+
+
 def test_sampler_stores_a_sample_on_startup(client):
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
