@@ -169,6 +169,13 @@ def create_app(settings: Settings, runner=run_command) -> FastAPI:
 
     @app.get("/v1/metrics/current")
     def metrics_current() -> metrics.HostMetrics:
+        # Serve the latest sample the background sampler stored. Collecting
+        # on demand would measure CPU during the request itself, so a page
+        # open would spike the reported value (psutil measures the next
+        # interval, which lands on the page-load burst).
+        sample = metrics.latest_sample(db, max_age_seconds=2 * settings.metrics_interval_seconds)
+        if sample is not None:
+            return sample
         return metrics.collect_host(settings.disk_paths)
 
     @app.get("/v1/metrics/history")

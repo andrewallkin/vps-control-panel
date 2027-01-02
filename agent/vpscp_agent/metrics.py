@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import sqlite3
 import time
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
@@ -100,8 +101,9 @@ def store_sample(db: StateDB, sample: HostMetrics) -> None:
     with db.connect() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO metric_sample (ts, cpu_percent, load1, load5, load15, "
-            "mem_total, mem_available, swap_total, swap_used, disks_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "mem_total, mem_available, swap_total, swap_used, disks_json, cpu_count, "
+            "uptime_seconds) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 sample.ts,
                 sample.cpu_percent,
@@ -113,8 +115,53 @@ def store_sample(db: StateDB, sample: HostMetrics) -> None:
                 sample.swap_total,
                 sample.swap_used,
                 json.dumps([disk.model_dump() for disk in sample.disks]),
+                sample.cpu_count,
+                sample.uptime_seconds,
             ),
         )
+
+
+def _host_metrics_from_row(row: sqlite3.Row) -> HostMetrics:
+    mem_used = row["mem_total"] - row["mem_available"]
+    return HostMetrics(
+        ts=row["ts"],
+        cpu_percent=row["cpu_percent"],
+        # Rows stored before the cpu_count/uptime_seconds columns existed fall
+        # back to cheap psutil lookups; neither triggers a CPU measurement.
+        cpu_count=(row["cpu_count"] if row["cpu_count"] is not None else psutil.cpu_count() or 1),
+        load1=row["load1"],
+        load5=row["load5"],
+        load15=row["load15"],
+        mem_total=row["mem_total"],
+        mem_available=row["mem_available"],
+        mem_used=mem_used,
+        mem_percent=round(mem_used / row["mem_total"] * 100, 1),
+        swap_total=row["swap_total"],
+        swap_used=row["swap_used"],
+        uptime_seconds=(
+            row["uptime_seconds"]
+            if row["uptime_seconds"] is not None
+            else int(time.time() - psutil.boot_time())
+        ),
+        disks=[DiskUsage(**disk) for disk in json.loads(row["disks_json"])],
+    )
+
+
+def latest_sample(db: StateDB, max_age_seconds: float | None = None) -> HostMetrics | None:
+    """Return the most recent stored sample, or None if none is fresh enough."""
+    query = "SELECT * FROM metric_sample ORDER BY ts DESC LIMIT 1"
+    params: tuple = ()
+    if max_age_seconds is not None:
+        cutoff = (datetime.now(UTC) - timedelta(seconds=max_age_seconds)).isoformat(
+            timespec="seconds"
+        )
+        query = "SELECT * FROM metric_sample WHERE ts >= ? ORDER BY ts DESC LIMIT 1"
+        params = (cutoff,)
+    with db.connect() as conn:
+        row = conn.execute(query, params).fetchone()
+    if row is None:
+        return None
+    return _host_metrics_from_row(row)
 
 
 def history(db: StateDB, since: datetime) -> list[MetricPoint]:
