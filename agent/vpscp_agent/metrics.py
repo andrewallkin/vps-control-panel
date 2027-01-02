@@ -128,9 +128,7 @@ def _host_metrics_from_row(row: sqlite3.Row) -> HostMetrics:
         cpu_percent=row["cpu_percent"],
         # Rows stored before the cpu_count/uptime_seconds columns existed fall
         # back to cheap psutil lookups; neither triggers a CPU measurement.
-        cpu_count=(
-            row["cpu_count"] if row["cpu_count"] is not None else psutil.cpu_count() or 1
-        ),
+        cpu_count=(row["cpu_count"] if row["cpu_count"] is not None else psutil.cpu_count() or 1),
         load1=row["load1"],
         load5=row["load5"],
         load15=row["load15"],
