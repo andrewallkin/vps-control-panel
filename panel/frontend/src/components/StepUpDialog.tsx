@@ -153,7 +153,7 @@ export function StepUpDialog({
                 leftIcon={<Fingerprint weight="regular" aria-hidden className="size-4" />}
                 onClick={() => void onPasskeyVerify()}
               >
-                {submitting ? 'Waiting for passkey…' : 'Use Face ID / passkey'}
+                {submitting ? 'Waiting for passkey…' : 'Passkey'}
               </Button>
               {error ? (
                 <p className="text-sm text-destructive" role="alert">

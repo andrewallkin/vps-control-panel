@@ -101,7 +101,7 @@ describe('StepUpDialog passkey support', () => {
       <StepUpDialog open onVerified={onVerified} onCancel={vi.fn()} />,
     )
 
-    const passkeyButton = await screen.findByRole('button', { name: /use face id \/ passkey/i })
+    const passkeyButton = await screen.findByRole('button', { name: /^passkey$/i })
     await user.click(passkeyButton)
 
     await waitFor(() => {
@@ -154,7 +154,7 @@ describe('StepUpDialog passkey support', () => {
       <StepUpDialog open onVerified={onVerified} onCancel={vi.fn()} />,
     )
 
-    await user.click(await screen.findByRole('button', { name: /use face id \/ passkey/i }))
+    await user.click(await screen.findByRole('button', { name: /^passkey$/i }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/cancelled or timed out/i)
 
     await user.click(screen.getByRole('button', { name: /use authenticator code/i }))
